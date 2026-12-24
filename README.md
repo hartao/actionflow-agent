@@ -4,7 +4,7 @@
 
 ## Current phase
 
-This milestone establishes the monorepo skeleton and local PostgreSQL / Redis baseline. Java, Python and frontend implementations are added in later milestones.
+The `core-api` bootstrap is now available with Java 21, Spring Boot 3.4, virtual threads, a health endpoint and an HTTP integration test. Python and frontend implementations are added in later milestones.
 
 ## Local prerequisites
 
@@ -26,6 +26,29 @@ deploy/              Local Compose; production deployment comes later
 docs/                Architecture and handoff documentation
 scripts/loadtest/    k6 / Locust benchmarks
 sql/init.sql         PostgreSQL schema and demo seed data
+```
+
+## Run core-api
+
+```powershell
+cd apps/core-api
+.\mvnw.cmd test
+.\mvnw.cmd spring-boot:run
+```
+
+In another terminal:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/health
+```
+
+Expected response:
+
+```json
+{
+  "status": "UP",
+  "service": "core-api"
+}
 ```
 
 ## Start local middleware
