@@ -51,6 +51,10 @@ Expected response:
 }
 ```
 
+### Maven repository settings
+
+The `core-api` module includes `.mvn/settings.xml` and `.mvn/maven.config`, so Maven Wrapper uses the public Aliyun mirror without changing the developer's global Maven settings or requiring private repository credentials. In IDEA, select this file under **Build Tools → Maven → User settings file** when overriding the previous local settings.
+
 ## Start local middleware
 
 Create a local `.env` from `.env.example`, then run:
