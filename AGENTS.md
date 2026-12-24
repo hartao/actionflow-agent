@@ -21,14 +21,14 @@
 5. **自动化测试**：新增或更新与变更对应的测试，实际执行并记录结果。
 6. **本地验证**：验证正常路径、关键失败路径和必要的并发/安全场景。
 7. **检查变更**：检查 `git status`、`git diff`、`git diff --check`，排除密钥、临时文件和无关改动。
-8. **提交并推送**：使用清晰的 Conventional Commit 信息，推送当前功能分支。
+8. **提交并推送**：使用“类型(可选范围): 中文提交说明”的 Conventional Commit 格式，推送当前功能分支。
 9. **创建 PR**：描述背景、方案、影响范围、测试证据、截图或 API 示例以及遗留风险。
 10. **自审与合并**：先审查完整 Diff 并修正问题；确认 CI/手工验证通过后，经用户确认再 Squash Merge。
 
 ## 3. 分支、提交与 PR 规范
 
 - 分支命名：`feat/<topic>`、`fix/<topic>`、`docs/<topic>`、`chore/<topic>`、`test/<topic>`。
-- 提交示例：`feat(core-api): add order query endpoint`、`docs: define development workflow`。
+- 提交标题统一使用中文，保留类型和可选范围前缀，例如：`feat(core-api): 新增订单查询接口`、`docs: 明确协作开发流程`。
 - 一个 PR 只承担一个主要职责；发现无关问题时另开分支处理。
 - PR 默认保持小而可审查；如果 Diff 明显膨胀，先说明原因并考虑拆分。
 - 不对 `main` 强推，不绕过审查直接推送 `main`，不未经用户确认合并 PR。
