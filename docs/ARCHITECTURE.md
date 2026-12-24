@@ -1,69 +1,44 @@
-# Architecture decisions
+# 架构决策
 
-## Approved baseline
+## 已批准的基线
 
-- Modular Java monolith: Java 21, Spring MVC and virtual threads.
-- Python orchestration: FastAPI, LangGraph and PostgreSQL Checkpointer.
-- One PostgreSQL 16 instance for business data, checkpoints and baseline policy retrieval.
-- Redis 7 for distributed locks and Lua-based TPM limiting.
-- Local Docker runs PostgreSQL and Redis only; Java and Python run on the host.
-- The 2C2G server pulls images only. Never build Maven artifacts or Docker images there.
+- 模块化 Java 单体：Java 21、Spring MVC 和虚拟线程。
+- Python 编排：FastAPI、LangGraph 和 PostgreSQL Checkpointer。
+- 单个 PostgreSQL 16 实例承载业务数据、检查点和基线政策检索。
+- Redis 7 用于分布式锁和基于 Lua 的 TPM 限流。
+- 本机 Docker 只运行 PostgreSQL 和 Redis；Java 与 Python 在宿主机运行。
+- 2C2G 服务器只拉取镜像，禁止在服务器执行 Maven 构建或 Docker 构建。
 
-## Transactional Agent guardrails
+## 交易型 Agent 护栏
 
-- Use two execution paths. Deterministic read-only requests such as order and
-  refund status queries use a Fast Path directly to Java APIs. Only policy
-  judgment, compound disputes and high-risk workflows enter the LangGraph Agent
-  Path. Neither path may bypass Java authorization or business rules.
-- Java is the sole authority for refund eligibility, refundable amounts, limits,
-  deadlines and state transitions. Agent tools accept business identifiers and
-  enums such as `order_no`, `reason_code` and `request_id`; model-supplied
-  amounts or eligibility conclusions are not trusted input.
-- The Python Agent Harness is a small execution wrapper, not a new framework.
-  It enforces maximum steps, per-call and total deadlines, tool allowlists,
-  Pydantic input validation and bounded retries before any transactional write
-  tool is enabled.
-- Retry only transient failures of idempotent operations. Never automatically
-  retry validation, authorization or business rejections, and never blindly
-  repeat a write whose outcome is unknown after a timeout.
-- Record every attempted tool call in `audit_tool_calls` with trace and call
-  identifiers, terminal or blocked status, and latency where available. A
-  blocked call must not reach the underlying tool.
-- Authorization failures, limit violations, repeated failures and low
-  confidence must fail closed and enter the human-review flow. They must never
-  silently fall through to an automatic refund.
-- Evaluate changes with the same de-identified dataset and explicit ablations.
-  Report measured safety, task success, latency, token use and duplicate-write
-  behavior together with unresolved failures. Do not claim unmeasured gains.
+- 使用双执行通道。订单状态、退款进度等确定性只读请求走 Fast Path，直接调用 Java API；只有政策判断、复合纠纷和高风险流程才进入 LangGraph Agent Path。任何通道都不得绕过 Java 权限校验或业务规则。
+- Java 是退款资格、可退金额、退款上限、期限和状态流转的唯一裁决方。Agent 工具只接收 `order_no`、`reason_code`、`request_id` 等业务编号与枚举；模型给出的金额或资格结论一律不作为可信输入。
+- Python Agent Harness 是轻量执行封装，不是新框架。在开放任何交易写工具之前，必须具备最大步数、单次调用与总超时、工具白名单、Pydantic 入参校验和有限重试。
+- 只对幂等操作的瞬时故障进行重试。参数校验、越权和业务拒绝不得自动重试；写操作超时后结果未知时，不得盲目重复写入。
+- 每次工具调用尝试都写入 `audit_tool_calls`，记录 trace 与调用标识、终态或 `BLOCKED` 状态，以及可获得的耗时。被拦截的调用不得到达底层工具。
+- 越权、超限、连续失败或低置信度必须按失败关闭原则进入人工复核流程，不得静默放行并继续自动退款。
+- 使用同一批脱敏数据集和明确的消融对照评测变更。如实记录安全性、任务成功率、延迟、Token 消耗和重复写入情况，同时记录未解决的失败，不得声称未经实测的提升。
 
-## Retrieval learning track
+## 检索学习路线
 
-PostgreSQL remains the policy source of truth and production fallback. Later milestones add optional local profiles:
+PostgreSQL 始终是政策真相源和生产兜底方案。后续里程碑只在本机增加可选学习 Profile：
 
-1. Elasticsearch for Chinese lexical retrieval, BM25, highlighting and reindexing.
-2. Milvus for dense vector recall and HNSW tuning.
-3. RRF fusion and a common evaluation suite comparing Recall@K, MRR/nDCG, latency and memory.
+1. Elasticsearch：中文词法检索、BM25、高亮和重建索引。
+2. Milvus：稠密向量召回和 HNSW 调优。
+3. RRF 融合，以及统一评测 Recall@K、MRR/nDCG、延迟和内存。
 
-Elasticsearch and Milvus are derived indexes, not independent sources of policy truth.
-Incomplete or low-confidence retrieval must lead to human approval rather than an automatic refund.
-The PostgreSQL baseline must not rely on `simple` text search as its only
-Chinese retrieval strategy. Use vector retrieval together with keyword or rule
-fallbacks, and validate the actual embedding model dimension before writing
-vectors or fixing the schema dimension.
+Elasticsearch 和 Milvus 都是派生索引，不是独立的政策真相源。检索不完整或置信度不足时必须转人工审批，不得自动退款。
+PostgreSQL 基线不得把 `simple` 全文检索作为唯一的中文检索策略。应使用向量检索并结合关键词或规则兜底；写入向量或固定表结构维度之前，必须实测所用 embedding 模型的真实维度。
 
-## Optional transactional outbox
+## 可选事务型 Outbox
 
-A PostgreSQL outbox is deferred until a concrete notification or synchronization
-consumer exists. If enabled, one design may serve refund notifications and
-derived-index synchronization; do not create separate mechanisms for each.
+PostgreSQL Outbox 暂缓实施，直到出现明确的通知或同步消费者。启用后，退款通知与派生索引同步应复用同一套设计，不得分别建设两套机制。
 
-- Commit the business state change and its outbox event in one local transaction.
-- Reuse the Java process for bounded scheduled polling; do not add a message
-  broker or another production service.
-- Make delivery idempotent and provide retries, reconciliation and retention.
-- Treat outbox support as an optional milestone, not part of the initial 2C2G
-  production baseline.
+- 业务状态变更与 Outbox 事件必须在同一个本地事务中提交。
+- 复用现有 Java 进程进行有界定时轮询，不增加消息队列或其他生产常驻服务。
+- 投递必须幂等，并提供重试、对账和保留期清理机制。
+- Outbox 是可选里程碑，不属于初始 2C2G 生产基线。
 
-## Deferred
+## 暂缓项
 
-Nginx, Langfuse Cloud, GitHub Actions, Tencent TCR and cloud deployment are intentionally excluded from the initial skeleton milestone.
+Nginx、Langfuse Cloud、GitHub Actions、腾讯云 TCR 和云端部署均不纳入初始骨架里程碑。
