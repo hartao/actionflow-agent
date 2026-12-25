@@ -1,4 +1,6 @@
-package com.actionflow.core.gateway;
+package com.actionflow.core.gateway.controller;
+
+import com.actionflow.core.gateway.dto.response.HealthResponse;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;

@@ -1,4 +1,4 @@
-package com.actionflow.core.order;
+package com.actionflow.core.order.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;

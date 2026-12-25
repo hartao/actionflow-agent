@@ -1,4 +1,4 @@
-package com.actionflow.core.order;
+package com.actionflow.core.order.dto.response;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;

@@ -1,4 +1,4 @@
-package com.actionflow.core.order;
+package com.actionflow.core.order.exception;
 
 public class OrderNotFoundException extends RuntimeException {
 
