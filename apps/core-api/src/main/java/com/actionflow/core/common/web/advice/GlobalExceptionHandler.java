@@ -1,6 +1,7 @@
-package com.actionflow.core.gateway;
+package com.actionflow.core.common.web.advice;
 
-import com.actionflow.core.order.OrderNotFoundException;
+import com.actionflow.core.common.web.dto.ApiError;
+import com.actionflow.core.order.exception.OrderNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -10,9 +11,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
-class ApiExceptionHandler {
+public class GlobalExceptionHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(OrderNotFoundException.class)
     ResponseEntity<ApiError> handleOrderNotFound() {

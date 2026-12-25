@@ -1,5 +1,6 @@
-package com.actionflow.core.gateway;
+package com.actionflow.core.gateway.controller;
 
+import com.actionflow.core.gateway.dto.response.HealthResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

@@ -1,6 +1,6 @@
-package com.actionflow.core.gateway;
+package com.actionflow.core.order.controller;
 
-import com.actionflow.core.order.OrderQueryService;
+import com.actionflow.core.order.service.OrderQueryService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;

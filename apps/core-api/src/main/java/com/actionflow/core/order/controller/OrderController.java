@@ -1,7 +1,7 @@
-package com.actionflow.core.gateway;
+package com.actionflow.core.order.controller;
 
-import com.actionflow.core.order.OrderQueryService;
-import com.actionflow.core.order.OrderResponse;
+import com.actionflow.core.order.dto.response.OrderResponse;
+import com.actionflow.core.order.service.OrderQueryService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
