@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单查询，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单与退款进度只读查询，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -93,6 +93,16 @@ Invoke-RestMethod http://localhost:8080/api/orders/AF-DEMO-10001 -Headers $heade
 ```
 
 订单不存在时返回 HTTP 404 和 `ORDER_NOT_FOUND`；数据库异常返回 HTTP 500 和通用 `INTERNAL_ERROR`，响应不包含 SQL、连接串或数据库内部错误。
+
+### 查询退款进度
+
+使用登录后设置的同一 `$headers` 查询指定订单的退款进度：
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/orders/AF-DEMO-10001/refunds -Headers $headers
+```
+
+订单存在但没有退款时返回 200 和空列表；订单不存在时返回 404 `ORDER_NOT_FOUND`。多条退款按创建时间和主键倒序返回，响应不包含幂等请求哈希或客户引用。本接口只读，不代表退款申请、审批或执行能力已经实现。
 
 ### Maven repository settings
 
