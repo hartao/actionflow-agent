@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查和基于 PostgreSQL 的订单查询能力。Python 与前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单查询，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -51,6 +51,31 @@ Expected response:
 }
 ```
 
+### 登录与角色鉴权
+
+`/health` 和 `POST /api/auth/login` 公开；`/api/orders/**` 要求 `ADMIN`、`APPROVER` 或 `VIEWER` 任一角色。JWT 默认有效期 15 分钟，密钥至少为 32 个 UTF-8 字节。
+
+本地 `.env` 可设置以下值，生产环境不得启用开发管理员初始化：
+
+```dotenv
+JWT_SECRET=<local-random-secret-at-least-32-bytes>
+SPRING_PROFILES_ACTIVE=dev
+APP_BOOTSTRAP_ADMIN_USERNAME=local_admin
+APP_BOOTSTRAP_ADMIN_PASSWORD=<local-admin-password-12-to-72-bytes>
+```
+
+启动服务后登录（示例密码使用占位符，不要提交真实值）：
+
+```powershell
+$body = @{ username = "local_admin"; password = "<local-admin-password>" } | ConvertTo-Json
+$login = Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/auth/login -ContentType "application/json" -Body $body
+$headers = @{ Authorization = "Bearer $($login.accessToken)" }
+```
+
+`GET /api/auth/me` 使用同一 `Authorization` 请求头返回当前用户和角色。无令牌或令牌无效返回 401，角色不足返回 403；错误密码和禁用用户统一返回 `INVALID_CREDENTIALS`，不暴露用户是否存在。
+
+当前不包含刷新令牌、主动撤销、登录限流或跨用户订单归属校验。禁用用户后，已签发令牌最多仍在剩余有效期内可用；对外部署前必须补充相应安全能力。
+
 ### 查询订单
 
 启动本地 PostgreSQL 后，为宿主机上的 `core-api` 设置连接参数（密码只写入本地 `.env` 或当前终端环境，不要提交）：
@@ -61,13 +86,14 @@ $env:POSTGRES_USER="actionflow"
 $env:POSTGRES_PASSWORD="<local-dev-password>"
 ```
 
-启动服务后查询演示订单：
+完成登录并设置 `$headers` 后查询演示订单：
 
 ```powershell
-Invoke-RestMethod http://localhost:8080/api/orders/AF-DEMO-10001
+Invoke-RestMethod http://localhost:8080/api/orders/AF-DEMO-10001 -Headers $headers
 ```
 
 订单不存在时返回 HTTP 404 和 `ORDER_NOT_FOUND`；数据库异常返回 HTTP 500 和通用 `INTERNAL_ERROR`，响应不包含 SQL、连接串或数据库内部错误。
+
 ### Maven repository settings
 
 The `core-api` module includes `.mvn/settings.xml` and `.mvn/maven.config`, so Maven Wrapper uses the public Aliyun mirror without changing the developer's global Maven settings or requiring private repository credentials. In IDEA, select this file under **Build Tools → Maven → User settings file** when overriding the previous local settings.
