@@ -2,9 +2,9 @@
 
 售后退款 / 工单审批 HITL 多 Agent 协同平台，以及轻量 Java AI / MCP 网关。
 
-## Current phase
+## 当前阶段
 
-The `core-api` bootstrap is now available with Java 21, Spring Boot 3.4, virtual threads, a health endpoint and an HTTP integration test. Python and frontend implementations are added in later milestones.
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查和基于 PostgreSQL 的订单查询能力。Python 与前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -51,6 +51,23 @@ Expected response:
 }
 ```
 
+### 查询订单
+
+启动本地 PostgreSQL 后，为宿主机上的 `core-api` 设置连接参数（密码只写入本地 `.env` 或当前终端环境，不要提交）：
+
+```powershell
+$env:POSTGRES_JDBC_URL="jdbc:postgresql://127.0.0.1:5432/actionflow"
+$env:POSTGRES_USER="actionflow"
+$env:POSTGRES_PASSWORD="<local-dev-password>"
+```
+
+启动服务后查询演示订单：
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/orders/AF-DEMO-10001
+```
+
+订单不存在时返回 HTTP 404 和 `ORDER_NOT_FOUND`；数据库异常返回 HTTP 500 和通用 `INTERNAL_ERROR`，响应不包含 SQL、连接串或数据库内部错误。
 ### Maven repository settings
 
 The `core-api` module includes `.mvn/settings.xml` and `.mvn/maven.config`, so Maven Wrapper uses the public Aliyun mirror without changing the developer's global Maven settings or requiring private repository credentials. In IDEA, select this file under **Build Tools → Maven → User settings file** when overriding the previous local settings.
