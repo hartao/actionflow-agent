@@ -1,63 +1,57 @@
 # Session Handoff
 
-- **更新时间**: 2026-12-25 16:40
-- **当前目标**: 为 `core-api` 增加基于 `sys_user`、BCrypt 和短期 JWT 的登录与 RBAC，保护现有订单查询并保持健康检查公开。
-- **来源锚点**: 当前分支 `feat/core-api-auth-rbac`；基点/远程 main `6f4db5978e9dc361ac45c25ee170db43b277fe84`；开发目录 `D:\ActionFlow-Agent`。
+- **更新时间**: 2026-12-25 17:26
+- **当前目标**: 在现有 JWT/RBAC 下实现订单退款进度只读查询，为后续 Fast Path 提供确定性退款状态数据。
+- **来源锚点**: 当前分支 `feat/core-api-refund-query`；基点/远程 main `8a3bc93d18a1932973a75da0329f557b1dc89919`；开发目录 `D:\ActionFlow-Agent`。
 
 ## 1. 当前精确状态（Verified State）
 
 - **文件/Git 状态**:
-  - 当前认证分支由 AI 从包含包结构重构 PR #6 的最新 main 创建；所有修改尚未提交、尚未推送。
-  - 新增 `auth/controller`、`auth/dto/request`、`auth/dto/response`、`auth/service`、`auth/service/impl`，以及 `user/entity`、`user/mapper`。
-  - 新增 `config/JwtProperties`、`JwtConfig`、`SecurityConfig`、`DevAdminInitializer` 和 `common/security/SecurityErrorHandler`，遵循 `docs/ENGINEERING.md` 分层。
-  - 27 个主代码类和 4 个测试类均有一行中文职责注释；HTTP 端点、Java 业务接口方法及复杂安全分支已补充中文说明，并固化为后续工程规范。
-  - 修改 `.env.example`、`README.md`、`pom.xml`、`application.yml`、全局异常处理和三个既有测试；新增 `AuthIntegrationTest` 与 `auth-schema.sql`。
-  - 本地 `.env` 已写入随机 JWT 密钥和开发管理员密码，仍被 `.gitignore` 忽略；未打印、未提交凭据。
-- **接口与安全边界**:
-  - `POST /api/auth/login` 公开，校验数据库用户、BCrypt 密码和启用状态，返回 HS256 Bearer JWT，默认有效期 900 秒。
-  - `GET /api/auth/me` 返回当前认证用户及角色。
-  - `/health` 公开；`/api/orders/**` 要求 `ADMIN`、`APPROVER` 或 `VIEWER` 任一角色。
-  - 无令牌、篡改或过期令牌返回 401 `UNAUTHORIZED`；角色不足返回 403 `ACCESS_DENIED`。
-  - 错误密码、未知/禁用用户不泄露内部身份细节；登录校验增加 BCrypt 72 UTF-8 字节边界。
-  - JWT_SECRET 至少 32 UTF-8 字节且示例留空；缺失或过短会在启动时失败，不提供默认生产密钥。
-  - 本地管理员只在 `dev` Profile 且同时配置用户名/密码时初始化；密码以 BCrypt 写入 `sys_user`，不新增公开注册接口。
+  - 当前分支由 AI 从包含认证 PR #7 的最新 main 创建；所有修改尚未提交、尚未推送。
+  - 新增 `refund/controller`、`refund/service`、`refund/service/impl`、`refund/mapper`、`refund/entity`、`refund/dto/response`，遵循现有工程分层与中文注释规范。
+  - 新增 `RefundQueryIntegrationTest` 和 `refund-schema.sql`；测试用 `order-schema.sql` 的订单清理改为 `CASCADE`，仅影响隔离测试库。
+  - 更新 `README.md` 和本交接文件；未修改 `sql/init.sql`、生产表结构、依赖、SecurityConfig 或 Docker 配置。
+- **接口与业务边界**:
+  - `GET /api/orders/{orderNo}/refunds` 沿用 `/api/orders/**` 的 ADMIN/APPROVER/VIEWER 鉴权。
+  - 响应包含 `orderNo/currency/refunds`；每笔退款包含退款号、金额、原因、状态、threadId、decisionSource、createdAt、updatedAt。
+  - 不返回 `request_id`、请求哈希、order_id 或客户引用。
+  - 订单存在但无退款返回 200 空列表；订单不存在复用 404 `ORDER_NOT_FOUND`；匿名请求返回 401。
+  - 多条退款使用 `ORDER BY created_at DESC, id DESC`，保证同时间记录也有确定顺序。
+  - 本迭代没有退款申请、审批、执行、金额裁决或 `delivered_at` 改动。
 - **已验证结果**:
-  - `.\mvnw.cmd --no-transfer-progress clean test`：BUILD SUCCESS；Tests run 14、Failures 0、Errors 0、Skipped 0。
-  - `AuthIntegrationTest` 10 个：公开健康检查、三种角色、当前用户、无令牌、未知角色、错误/禁用登录、篡改/过期令牌、参数校验、超长密码。
-  - 既有健康检查、数据库异常脱敏和真实 PostgreSQL 订单查询共 4 个测试均通过，订单测试已改为携带有效 JWT。
-  - 本地 `dev` Profile 实测：`local_admin` 初始化成功；登录 200、me 200、携带 JWT 查询订单 200、匿名查询 401。
-  - 密码和 Token 未写入验证输出；手动 Java 服务已停止，PostgreSQL/Redis 继续运行。
-- **明确未做**:
-  - 无刷新令牌、主动撤销、登录限流、跨用户订单归属校验、用户管理或审批接口。
-  - 禁用用户后，已签发令牌在剩余有效期内仍可使用；README 已明确该限制，不得宣称完整生产认证体系。
+  - `.\mvnw.cmd --no-transfer-progress clean test`：BUILD SUCCESS；Tests run 18、Failures 0、Errors 0、Skipped 0。
+  - 新增真实 PostgreSQL 退款查询测试 4 个：多条排序、空列表、未知订单、匿名 401；认证与订单既有 14 个测试全部保持通过。
+  - 本地开发库手动验证：无退款时 200/count=0；临时插入一笔演示退款后 200/count=1，refundNo/status/decisionSource 映射正确。
+  - 未知订单 404、匿名 401；临时演示退款及其幂等日志已删除，手动 Java 服务已停止。
+- **环境状态**:
+  - PostgreSQL/Redis Docker 容器继续运行；`.env` 仍被忽略，密码和 Token 未打印或提交。
 
 ## 2. 关键决策与原因（Decisions & Why）
 
-- **Spring Security Resource Server**: 复用成熟 JWT 校验和 Security 过滤器链，没有引入新中间件或自写签名算法。
-- **单服务 HS256**: 当前只有 Java 签发和校验，使用环境变量对称密钥即可；不提前引入密钥服务。
-- **短期无状态令牌**: 默认 15 分钟降低被盗令牌影响，同时明确记录撤销和角色变化滞后限制。
-- **数据库用户真相源**: 登录使用现有 `sys_user`，不建立另一套内存用户体系；开发初始化仅限 `dev`。
-- **统一错误契约**: Security 入口点/拒绝处理器与全局 Advice 分离，避免把过滤器异常和 Controller 异常混在一起。
-- **小垂直切片**: 只保护已有订单 API，退款查询仍是下一独立 PR。
+- **按订单查询退款列表**: 与 Fast Path 的“查退款进度”诉求一致，无需提前引入复杂分页或退款写操作。
+- **区分空列表和订单不存在**: 先通过 OrderMapper 确认订单，再查退款，避免把未知订单误判为“没有退款”。
+- **响应最小化**: 只暴露进度所需字段，金额币种来自订单；幂等内部字段不进入 API。
+- **复用安全与异常边界**: 不新增 SecurityConfig 规则，继续复用订单路径 RBAC 和全局 OrderNotFoundException 处理。
+- **小垂直切片**: 不改生产种子和表结构，多条数据仅在隔离测试库及临时手动验证数据中出现，后者已清理。
 
 ## 3. 已排除的死胡同（Dead Ends - 切勿重试）
 
-- ❌ 提交固定 JWT 密钥或可用管理员密码 —— 示例密钥已留空，本地随机凭据只在被忽略的 `.env`。
-- ❌ 通过公开注册接口创建首个管理员 —— 本轮不需要且会扩大攻击面；使用受限的 dev 初始化。
-- ❌ 自写 JWT 签名/解析或关闭 SSL 校验 —— 使用 Spring Security/Nimbus，任何网络问题都不得通过关闭安全校验解决。
-- ❌ 把实体、登录 DTO、Service 和 Security 配置平铺到同一包 —— 已按工程规范拆分。
+- ❌ 无退款时直接返回 404 —— 会与订单不存在混淆；当前明确返回 200 空列表。
+- ❌ 只按 created_at 排序 —— 同一时间下顺序不稳定；已增加 id DESC。
+- ❌ 在查询 PR 顺带实现退款申请或 delivered_at —— 会混入写操作和政策裁决，均留到后续独立 PR。
+- ❌ 把 request_id/request_hash 返回给前端 —— 属于幂等内部信息，当前响应已排除。
 
 ## 4. 精确锚点与下一步（Next Immediate Steps）
 
 - **核心相关文件**:
-  - `apps/core-api/src/main/java/com/actionflow/core/config/SecurityConfig.java`（公开路径、订单角色矩阵、无状态会话）
-  - `apps/core-api/src/main/java/com/actionflow/core/config/JwtConfig.java`（HS256、issuer/expiry 校验、角色转换）
-  - `apps/core-api/src/main/java/com/actionflow/core/auth/service/impl/AuthServiceImpl.java`（登录、BCrypt、禁用用户）
-  - `apps/core-api/src/main/java/com/actionflow/core/config/DevAdminInitializer.java`（仅 dev 的管理员初始化）
-  - `apps/core-api/src/test/java/com/actionflow/core/auth/controller/AuthIntegrationTest.java`（安全集成测试）
-  - `README.md`（本地登录、订单调用与限制说明）
+  - `apps/core-api/src/main/java/com/actionflow/core/refund/controller/RefundController.java`
+  - `apps/core-api/src/main/java/com/actionflow/core/refund/service/impl/RefundQueryServiceImpl.java`
+  - `apps/core-api/src/main/java/com/actionflow/core/refund/mapper/RefundRecordMapper.java`
+  - `apps/core-api/src/main/java/com/actionflow/core/refund/dto/response/OrderRefundsResponse.java`
+  - `apps/core-api/src/test/java/com/actionflow/core/refund/controller/RefundQueryIntegrationTest.java`
+  - `README.md`（退款进度调用示例）
 - **下一步动作（按顺序）**:
-  1. 用户检查最终 `git status`、完整 Diff 和暂存内容，确认不包含 `.env`、Token、真实密码或 `target/`。
-  2. 用户提交，建议 `feat(core-api): 新增 JWT 登录与角色鉴权`，再推送并创建 PR。
-  3. PR 记录 14 个测试及手动登录/me/order 200、匿名 401 的证据，同时列出刷新、撤销、限流等非目标；用户自审并合并。
-  4. 合并后从最新 main 创建 `feat/core-api-refund-query`，不得把退款或 Harness 混入当前认证 PR。
+  1. 用户检查最终 `git status`、完整 Diff 和暂存内容，确认无 `.env`、Token、临时退款数据或 `target/`。
+  2. 用户提交，建议 `feat(core-api): 新增退款进度查询接口`，再推送并创建 PR。
+  3. PR 记录 18 个测试及手动空列表、单条退款、未知订单和匿名状态证据；用户自审并合并。
+  4. 合并后从最新 main 创建 `feat/core-api-refund-policy`，先评审 delivered_at 与升级 SQL，再实现确定性七天规则和金额计算。
