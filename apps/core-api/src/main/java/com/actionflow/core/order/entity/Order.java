@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
+/** orders 订单表实体。 */
 @TableName("orders")
 public class Order {
 

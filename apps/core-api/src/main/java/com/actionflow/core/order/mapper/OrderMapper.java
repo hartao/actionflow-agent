@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 订单表数据访问接口。 */
 @Mapper
 public interface OrderMapper extends BaseMapper<Order> {
 
@@ -16,5 +17,6 @@ public interface OrderMapper extends BaseMapper<Order> {
             FROM orders
             WHERE order_no = #{orderNo}
             """)
+    /** 根据订单号查询订单，不存在时返回 null。 */
     Order findByOrderNo(@Param("orderNo") String orderNo);
 }

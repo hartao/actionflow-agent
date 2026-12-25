@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -16,7 +17,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(OrderController.class)
+/** 订单接口数据库异常脱敏测试。 */
+@WebMvcTest(value = OrderController.class, properties = {"jwt.secret=0123456789abcdef0123456789abcdef0123456789abcdef", "jwt.issuer=actionflow-core-api-test"})
 class OrderControllerExceptionTest {
 
     @Autowired
@@ -26,6 +28,7 @@ class OrderControllerExceptionTest {
     private OrderQueryService orderQueryService;
 
     @Test
+    @WithMockUser(roles = "VIEWER")
     void shouldHideDatabaseFailureDetails() throws Exception {
         when(orderQueryService.getOrder("AF-DEMO-10001"))
                 .thenThrow(new DataAccessResourceFailureException("simulated database outage"));

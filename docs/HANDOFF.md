@@ -1,56 +1,63 @@
 # Session Handoff
 
-- **更新时间**: 2026-12-25 16:20
-- **当前目标**: 按“业务模块＋职责分层”整理 `core-api`，消除实体、DTO、Mapper、Service、异常平铺，保持订单查询行为完全不变。
-- **来源锚点**: 当前分支 `chore/core-api-package-structure`（由用户亲手创建）；基点/远程 main `bca092543a78db65fc424d5944c1c3d39d328e3f`；开发目录 `D:\ActionFlow-Agent`。
+- **更新时间**: 2026-12-25 16:40
+- **当前目标**: 为 `core-api` 增加基于 `sys_user`、BCrypt 和短期 JWT 的登录与 RBAC，保护现有订单查询并保持健康检查公开。
+- **来源锚点**: 当前分支 `feat/core-api-auth-rbac`；基点/远程 main `6f4db5978e9dc361ac45c25ee170db43b277fe84`；开发目录 `D:\ActionFlow-Agent`。
 
 ## 1. 当前精确状态（Verified State）
 
 - **文件/Git 状态**:
-  - 订单查询 PR #5 已合并到 main；当前重构分支所有修改尚未提交、尚未推送，Git index 已保持未暂存。
-  - 移动订单代码到 `order/controller`、`order/service`、`order/service/impl`、`order/mapper`、`order/entity`、`order/dto/response`、`order/exception`。
-  - `OrderQueryService` 改为用例接口，新增 `OrderQueryServiceImpl` 承载原实现，Controller 仍通过构造器依赖接口。
-  - 通用 `ApiError` 移到 `common/web/dto`；`ApiExceptionHandler` 移为 `common/web/advice/GlobalExceptionHandler`。
-  - 健康检查移到 `gateway/controller` 与 `gateway/dto/response`；订单 Controller 从网关包移回订单模块。
-  - 三个测试类同步移动到对应 Controller 包，并更新包声明和导入。
-  - 新增中文 `docs/ENGINEERING.md`，`AGENTS.md` 已要求后续 Java 代码遵循该分层规范。
-- **未改变的行为**:
-  - `GET /health` 与 `GET /api/orders/{orderNo}` 路径、响应字段和业务规则未改。
-  - 未修改 `pom.xml`、数据库表结构、`sql/init.sql`、`.env` 或 Docker 配置。
-  - 未加入 JWT/RBAC、退款或任何新功能；这些仍属后续独立 PR。
+  - 当前认证分支由 AI 从包含包结构重构 PR #6 的最新 main 创建；所有修改尚未提交、尚未推送。
+  - 新增 `auth/controller`、`auth/dto/request`、`auth/dto/response`、`auth/service`、`auth/service/impl`，以及 `user/entity`、`user/mapper`。
+  - 新增 `config/JwtProperties`、`JwtConfig`、`SecurityConfig`、`DevAdminInitializer` 和 `common/security/SecurityErrorHandler`，遵循 `docs/ENGINEERING.md` 分层。
+  - 27 个主代码类和 4 个测试类均有一行中文职责注释；HTTP 端点、Java 业务接口方法及复杂安全分支已补充中文说明，并固化为后续工程规范。
+  - 修改 `.env.example`、`README.md`、`pom.xml`、`application.yml`、全局异常处理和三个既有测试；新增 `AuthIntegrationTest` 与 `auth-schema.sql`。
+  - 本地 `.env` 已写入随机 JWT 密钥和开发管理员密码，仍被 `.gitignore` 忽略；未打印、未提交凭据。
+- **接口与安全边界**:
+  - `POST /api/auth/login` 公开，校验数据库用户、BCrypt 密码和启用状态，返回 HS256 Bearer JWT，默认有效期 900 秒。
+  - `GET /api/auth/me` 返回当前认证用户及角色。
+  - `/health` 公开；`/api/orders/**` 要求 `ADMIN`、`APPROVER` 或 `VIEWER` 任一角色。
+  - 无令牌、篡改或过期令牌返回 401 `UNAUTHORIZED`；角色不足返回 403 `ACCESS_DENIED`。
+  - 错误密码、未知/禁用用户不泄露内部身份细节；登录校验增加 BCrypt 72 UTF-8 字节边界。
+  - JWT_SECRET 至少 32 UTF-8 字节且示例留空；缺失或过短会在启动时失败，不提供默认生产密钥。
+  - 本地管理员只在 `dev` Profile 且同时配置用户名/密码时初始化；密码以 BCrypt 写入 `sys_user`，不新增公开注册接口。
 - **已验证结果**:
-  - `.\mvnw.cmd --no-transfer-progress clean test`：BUILD SUCCESS；Tests run 4、Failures 0、Errors 0、Skipped 0。
-  - 测试包括健康检查 1 个、数据库异常脱敏 1 个、真实 PostgreSQL 订单查询 2 个。
-  - 实际启动 `spring-boot:run` 后手动验证：`/health` 200；存在订单 200；未知订单 404 `ORDER_NOT_FOUND`，响应与重构前一致。
-  - 已检查所有 Java package 声明与目录一致，未发现旧平铺包残留导入；手动服务已停止。
-- **环境状态**:
-  - 本地 PostgreSQL/Redis Docker 容器继续运行；`.env` 仍被忽略，未打印或提交凭据。
+  - `.\mvnw.cmd --no-transfer-progress clean test`：BUILD SUCCESS；Tests run 14、Failures 0、Errors 0、Skipped 0。
+  - `AuthIntegrationTest` 10 个：公开健康检查、三种角色、当前用户、无令牌、未知角色、错误/禁用登录、篡改/过期令牌、参数校验、超长密码。
+  - 既有健康检查、数据库异常脱敏和真实 PostgreSQL 订单查询共 4 个测试均通过，订单测试已改为携带有效 JWT。
+  - 本地 `dev` Profile 实测：`local_admin` 初始化成功；登录 200、me 200、携带 JWT 查询订单 200、匿名查询 401。
+  - 密码和 Token 未写入验证输出；手动 Java 服务已停止，PostgreSQL/Redis 继续运行。
+- **明确未做**:
+  - 无刷新令牌、主动撤销、登录限流、跨用户订单归属校验、用户管理或审批接口。
+  - 禁用用户后，已签发令牌在剩余有效期内仍可使用；README 已明确该限制，不得宣称完整生产认证体系。
 
 ## 2. 关键决策与原因（Decisions & Why）
 
-- **先独立重构再认证**: 避免把包移动与 JWT/RBAC 新功能混入同一 PR，保持 Diff 可审查。
-- **业务模块＋职责分层**: 订单业务类归属 `order`，网关只保留健康检查等入口，避免 Controller 全部堆积在 `gateway`。
-- **Service 接口/实现分离**: Controller 依赖 `OrderQueryService`，实现集中在 `OrderQueryServiceImpl`，明确用例边界和测试替身位置。
-- **通用 Web 类型与业务异常分离**: 通用错误 DTO/Advice 放 `common.web`，`OrderNotFoundException` 仍属于订单模块。
-- **不过度设计**: 不提前创建空 `request` 包，不增加无实际职责的 Manager/Helper/Util，也不修改现有 API 契约。
+- **Spring Security Resource Server**: 复用成熟 JWT 校验和 Security 过滤器链，没有引入新中间件或自写签名算法。
+- **单服务 HS256**: 当前只有 Java 签发和校验，使用环境变量对称密钥即可；不提前引入密钥服务。
+- **短期无状态令牌**: 默认 15 分钟降低被盗令牌影响，同时明确记录撤销和角色变化滞后限制。
+- **数据库用户真相源**: 登录使用现有 `sys_user`，不建立另一套内存用户体系；开发初始化仅限 `dev`。
+- **统一错误契约**: Security 入口点/拒绝处理器与全局 Advice 分离，避免把过滤器异常和 Controller 异常混在一起。
+- **小垂直切片**: 只保护已有订单 API，退款查询仍是下一独立 PR。
 
 ## 3. 已排除的死胡同（Dead Ends - 切勿重试）
 
-- ❌ 在认证分支顺带调整订单包结构 —— 会混入无关重构，已由用户重新创建独立 chore 分支。
-- ❌ 只移动文件、不同步测试包和 import —— 会导致测试编译失败；本轮已修正并运行完整测试。
-- ❌ 把全局异常 DTO 继续放在订单包，或把订单业务异常放进 common —— 前者职责不清，后者会破坏业务边界。
+- ❌ 提交固定 JWT 密钥或可用管理员密码 —— 示例密钥已留空，本地随机凭据只在被忽略的 `.env`。
+- ❌ 通过公开注册接口创建首个管理员 —— 本轮不需要且会扩大攻击面；使用受限的 dev 初始化。
+- ❌ 自写 JWT 签名/解析或关闭 SSL 校验 —— 使用 Spring Security/Nimbus，任何网络问题都不得通过关闭安全校验解决。
+- ❌ 把实体、登录 DTO、Service 和 Security 配置平铺到同一包 —— 已按工程规范拆分。
 
 ## 4. 精确锚点与下一步（Next Immediate Steps）
 
 - **核心相关文件**:
-  - `docs/ENGINEERING.md`（后续 Java 分层规范）
-  - `apps/core-api/src/main/java/com/actionflow/core/order/service/OrderQueryService.java`
-  - `apps/core-api/src/main/java/com/actionflow/core/order/service/impl/OrderQueryServiceImpl.java`
-  - `apps/core-api/src/main/java/com/actionflow/core/order/controller/OrderController.java`
-  - `apps/core-api/src/main/java/com/actionflow/core/common/web/advice/GlobalExceptionHandler.java`
-  - `apps/core-api/src/test/java/com/actionflow/core/order/controller/OrderQueryIntegrationTest.java`
+  - `apps/core-api/src/main/java/com/actionflow/core/config/SecurityConfig.java`（公开路径、订单角色矩阵、无状态会话）
+  - `apps/core-api/src/main/java/com/actionflow/core/config/JwtConfig.java`（HS256、issuer/expiry 校验、角色转换）
+  - `apps/core-api/src/main/java/com/actionflow/core/auth/service/impl/AuthServiceImpl.java`（登录、BCrypt、禁用用户）
+  - `apps/core-api/src/main/java/com/actionflow/core/config/DevAdminInitializer.java`（仅 dev 的管理员初始化）
+  - `apps/core-api/src/test/java/com/actionflow/core/auth/controller/AuthIntegrationTest.java`（安全集成测试）
+  - `README.md`（本地登录、订单调用与限制说明）
 - **下一步动作（按顺序）**:
-  1. 用户检查 `git status` 和完整 Diff，暂存后确认 Git 正确识别文件移动，且无 API、数据库或配置改动。
-  2. 用户提交，建议 `refactor(core-api): 按业务模块整理代码分层`，再推送 `chore/core-api-package-structure` 并创建 PR。
-  3. PR 记录 4 个测试通过及手动 health/order 200、未知订单 404 的回归证据；用户自审并合并。
-  4. 合并后由 AI 从最新 main 创建 `feat/core-api-auth-rbac`，认证代码同样遵守 `docs/ENGINEERING.md`。
+  1. 用户检查最终 `git status`、完整 Diff 和暂存内容，确认不包含 `.env`、Token、真实密码或 `target/`。
+  2. 用户提交，建议 `feat(core-api): 新增 JWT 登录与角色鉴权`，再推送并创建 PR。
+  3. PR 记录 14 个测试及手动登录/me/order 200、匿名 401 的证据，同时列出刷新、撤销、限流等非目标；用户自审并合并。
+  4. 合并后从最新 main 创建 `feat/core-api-refund-query`，不得把退款或 Harness 混入当前认证 PR。

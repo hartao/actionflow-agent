@@ -49,6 +49,7 @@
 
 - Java `core-api` 负责业务事务、订单/退款状态机、幂等、审批、权限和受控业务工具。
 - Java 包结构、Service 接口/实现、DTO、Mapper 和异常分层遵循 docs/ENGINEERING.md，禁止将不同职责类平铺在同一业务包。
+- 每个类/接口、Controller HTTP 端点和 Java 业务接口方法必须有中文职责注释；复杂业务逻辑解释设计原因与边界，后续开发持续遵守 docs/ENGINEERING.md。
 - Python `agent-engine` 负责 LangGraph、知识检索、MCP 适配、Pydantic 校验和 Eval。
 - 前端通过 Java API 访问能力；Java 网关调用 Python；Python 通过受控工具调用 Java，不直接修改订单/退款业务表。
 - 使用 Java 21、Spring MVC 和虚拟线程，不在同一服务混用 WebFlux 与阻塞式 JDBC/MyBatis。
