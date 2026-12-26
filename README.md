@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单与退款进度只读查询，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询与确定性退款资格评估，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -103,6 +103,20 @@ Invoke-RestMethod http://localhost:8080/api/orders/AF-DEMO-10001/refunds -Header
 ```
 
 订单存在但没有退款时返回 200 和空列表；订单不存在时返回 404 `ORDER_NOT_FOUND`。多条退款按创建时间和主键倒序返回，响应不包含幂等请求哈希或客户引用。本接口只读，不代表退款申请、审批或执行能力已经实现。
+
+### 退款资格确定性评估
+
+使用同一 `$headers` 调用只读评估接口：
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/orders/AF-DEMO-10001/refund-eligibility -Headers $headers
+```
+
+接口只计算、不写退款单。`ELIGIBLE` 表示通过当前确定性基线，`REJECTED` 表示确定性拒绝，`REVIEW_REQUIRED` 表示必须转人工。规则包括订单已完成、签收后七天内（截止时刻包含在内）、CNY 币种、剩余可退金额和自动审批上限。缺少或异常签收时间不会自动通过。
+
+剩余可退金额等于订单总额减去已成功及处理中退款占用的金额；默认自动审批上限为 500 CNY，可通过 `REFUND_AUTO_APPROVAL_LIMIT` 调整。后续退款申请仍必须重新执行这些 Java 规则，不能信任模型给出的金额或资格结论。
+
+已有本地数据库增加 `delivered_at` 时，按 `sql/migrations/README.md` 执行迁移；不要只修改 `init.sql` 或删除数据卷。
 
 ### Maven repository settings
 

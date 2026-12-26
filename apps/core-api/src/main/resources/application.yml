@@ -30,3 +30,8 @@ app:
   bootstrap-admin:
     username: ${APP_BOOTSTRAP_ADMIN_USERNAME:}
     password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
+
+refund:
+  policy:
+    delivery-window-days: ${REFUND_DELIVERY_WINDOW_DAYS:7}
+    auto-approval-limit: ${REFUND_AUTO_APPROVAL_LIMIT:500.00}

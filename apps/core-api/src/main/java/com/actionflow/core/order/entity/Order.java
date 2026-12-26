@@ -20,6 +20,7 @@ public class Order {
     private String currency;
     private String status;
     private OffsetDateTime orderedAt;
+    private OffsetDateTime deliveredAt;
     private Integer version;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
@@ -86,6 +87,14 @@ public class Order {
 
     public void setOrderedAt(OffsetDateTime orderedAt) {
         this.orderedAt = orderedAt;
+    }
+
+    public OffsetDateTime getDeliveredAt() {
+        return deliveredAt;
+    }
+
+    public void setDeliveredAt(OffsetDateTime deliveredAt) {
+        this.deliveredAt = deliveredAt;
     }
 
     public Integer getVersion() {

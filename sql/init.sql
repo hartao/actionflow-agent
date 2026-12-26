@@ -24,10 +24,12 @@ CREATE TABLE orders (
     currency CHAR(3) NOT NULL DEFAULT 'CNY',
     status VARCHAR(32) NOT NULL,
     ordered_at TIMESTAMPTZ NOT NULL,
+    delivered_at TIMESTAMPTZ,
     version INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ck_orders_total_amount CHECK (total_amount >= 0),
+    CONSTRAINT ck_orders_delivery_chronology CHECK (delivered_at IS NULL OR delivered_at >= ordered_at),
     CONSTRAINT ck_orders_status CHECK (status IN ('PAID', 'SHIPPED', 'COMPLETED', 'CANCELLED'))
 );
 
@@ -138,8 +140,8 @@ INSERT INTO sys_user (username, password_hash, display_name, role, status)
 VALUES ('demo_approver', 'DISABLED_CHANGE_ME', 'Demo Approver', 'APPROVER', 0)
 ON CONFLICT (username) DO NOTHING;
 
-INSERT INTO orders (order_no, customer_ref, item_summary, total_amount, status, ordered_at)
-VALUES ('AF-DEMO-10001', 'demo-customer', 'Demo mechanical keyboard', 199.00, 'COMPLETED', now() - interval '10 days')
+INSERT INTO orders (order_no, customer_ref, item_summary, total_amount, status, ordered_at, delivered_at)
+VALUES ('AF-DEMO-10001', 'demo-customer', 'Demo mechanical keyboard', 199.00, 'COMPLETED', now() - interval '10 days', now() - interval '5 days')
 ON CONFLICT (order_no) DO NOTHING;
 
 INSERT INTO policy_chunks (policy_code, policy_version, title, content, metadata, effective_from)
