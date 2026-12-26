@@ -2,6 +2,7 @@ package com.actionflow.core.config;
 
 import com.actionflow.core.common.security.SecurityErrorHandler;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -31,6 +32,8 @@ public class SecurityConfig {
                         .accessDeniedHandler(securityErrorHandler))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/health", "/api/auth/login").permitAll()
+                        // VIEWER 保持只读，退款申请只允许 ADMIN/APPROVER。
+                        .requestMatchers(HttpMethod.POST, "/api/refunds").hasAnyRole("ADMIN", "APPROVER")
                         // 只接受明确的三类业务角色，其他角色即使令牌有效也会得到 403。
                         .requestMatchers("/api/orders/**").hasAnyRole("ADMIN", "APPROVER", "VIEWER")
                         .anyRequest().authenticated())

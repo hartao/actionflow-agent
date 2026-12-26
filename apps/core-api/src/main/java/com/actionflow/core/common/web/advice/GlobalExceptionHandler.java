@@ -2,11 +2,15 @@ package com.actionflow.core.common.web.advice;
 
 import com.actionflow.core.common.web.dto.ApiError;
 import com.actionflow.core.order.exception.OrderNotFoundException;
+import com.actionflow.core.refund.exception.IdempotencyConflictException;
+import com.actionflow.core.refund.exception.IdempotencyInProgressException;
+import com.actionflow.core.refund.exception.UnsupportedRefundReasonException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -34,6 +38,30 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleValidation() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("VALIDATION_ERROR", "Invalid request"));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ApiError> handleUnreadableRequest() {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("INVALID_REQUEST", "Invalid request body"));
+    }
+
+    @ExceptionHandler(UnsupportedRefundReasonException.class)
+    ResponseEntity<ApiError> handleUnsupportedReason() {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("UNSUPPORTED_REASON_CODE", "Unsupported refund reason code"));
+    }
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    ResponseEntity<ApiError> handleIdempotencyConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("IDEMPOTENCY_CONFLICT", "requestId is already used with different content"));
+    }
+
+    @ExceptionHandler(IdempotencyInProgressException.class)
+    ResponseEntity<ApiError> handleIdempotencyInProgress() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("REQUEST_IN_PROGRESS", "Request is still in progress"));
     }
 
     @ExceptionHandler(DataAccessException.class)

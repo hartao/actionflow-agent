@@ -4,6 +4,9 @@ spring:
   threads:
     virtual:
       enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
   datasource:
     url: ${POSTGRES_JDBC_URL:jdbc:postgresql://127.0.0.1:5432/actionflow}
     username: ${POSTGRES_USER:actionflow}
