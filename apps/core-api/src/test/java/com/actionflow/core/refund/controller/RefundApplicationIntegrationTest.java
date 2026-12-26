@@ -40,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** 退款申请事务、幂等与并发集成测试。 */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"jwt.secret=0123456789abcdef0123456789abcdef0123456789abcdef", "jwt.issuer=actionflow-core-api-test"})
-@Sql(scripts = {"classpath:order-schema.sql", "classpath:refund-schema.sql"})
+@Sql(scripts = {"classpath:order-schema.sql", "classpath:refund-schema.sql", "classpath:auth-schema.sql", "classpath:approval-schema.sql"})
 class RefundApplicationIntegrationTest {
 
     @Container
@@ -96,13 +96,18 @@ class RefundApplicationIntegrationTest {
     void shouldCreatePendingApprovalWhenAmountExceedsLimit() {
         jdbcTemplate.update("UPDATE orders SET total_amount = 600.00 WHERE order_no = 'AF-DEMO-10001'");
 
-        ResponseEntity<RefundApplicationResponse> response = post(request("request-review-1"), "ADMIN");
+        RefundApplicationRequest request = request("request-review-1");
+        ResponseEntity<RefundApplicationResponse> response = post(request, "ADMIN");
+        ResponseEntity<RefundApplicationResponse> replay = post(request, "ADMIN");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().status()).isEqualTo("PENDING_APPROVAL");
         assertThat(response.getBody().decision()).isEqualTo("REVIEW_REQUIRED");
         assertThat(response.getBody().policyReasonCode()).isEqualTo("AMOUNT_LIMIT_EXCEEDED");
+        assertThat(response.getBody().approvalTicketNo()).isNotBlank();
+        assertThat(count("approval_tickets")).isEqualTo(1);
+        assertThat(replay.getBody()).isEqualTo(response.getBody());
     }
 
     @Test

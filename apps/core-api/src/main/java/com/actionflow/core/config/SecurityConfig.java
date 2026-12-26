@@ -34,6 +34,7 @@ public class SecurityConfig {
                         .requestMatchers("/health", "/api/auth/login").permitAll()
                         // VIEWER 保持只读，退款申请只允许 ADMIN/APPROVER。
                         .requestMatchers(HttpMethod.POST, "/api/refunds").hasAnyRole("ADMIN", "APPROVER")
+                        .requestMatchers("/api/approval-tickets/**").hasAnyRole("ADMIN", "APPROVER")
                         // 只接受明确的三类业务角色，其他角色即使令牌有效也会得到 403。
                         .requestMatchers("/api/orders/**").hasAnyRole("ADMIN", "APPROVER", "VIEWER")
                         .anyRequest().authenticated())
