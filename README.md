@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询与确定性退款资格评估，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估和幂等退款申请，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -117,6 +117,24 @@ Invoke-RestMethod http://localhost:8080/api/orders/AF-DEMO-10001/refund-eligibil
 剩余可退金额等于订单总额减去已成功及处理中退款占用的金额；默认自动审批上限为 500 CNY，可通过 `REFUND_AUTO_APPROVAL_LIMIT` 调整。后续退款申请仍必须重新执行这些 Java 规则，不能信任模型给出的金额或资格结论。
 
 已有本地数据库增加 `delivered_at` 时，按 `sql/migrations/README.md` 执行迁移；不要只修改 `init.sql` 或删除数据卷。
+
+### 提交退款申请（ID-Only）
+
+`POST /api/refunds` 只允许 `ADMIN` 或 `APPROVER`。请求只传业务编号和枚举，不传金额或资格结论：
+
+```powershell
+$application = @{
+    orderNo = "AF-DEMO-10001"
+    reasonCode = "SEVEN_DAY_NO_REASON"
+    requestId = [guid]::NewGuid().ToString()
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/refunds -Headers $headers -ContentType "application/json" -Body $application
+```
+
+Java 在事务内重新执行政策评估并写入结果：`ELIGIBLE` 创建 `APPROVED` 但不执行，`REVIEW_REQUIRED` 创建 `PENDING_APPROVAL`，`REJECTED` 只保存拒绝结果。相同 `requestId` 和相同内容重放原响应；相同 `requestId` 携带不同内容返回 409。额外传入 `amount`、`eligible` 等字段返回 400。
+
+相同请求通过 PostgreSQL 事务咨询锁串行化，同订单申请通过订单行锁重新计算额度，避免并发重复或超额退款。退款执行和人工审批仍属于后续里程碑。
 
 ### Maven repository settings
 

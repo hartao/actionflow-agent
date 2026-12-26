@@ -38,7 +38,15 @@ public class RefundPolicyServiceImpl implements RefundPolicyService {
 
     @Override
     public RefundEligibilityResponse evaluate(String orderNo) {
-        Order order = orderMapper.findByOrderNo(orderNo);
+        return evaluateOrder(orderMapper.findByOrderNo(orderNo));
+    }
+
+    @Override
+    public RefundEligibilityResponse evaluateForUpdate(String orderNo) {
+        return evaluateOrder(orderMapper.findByOrderNoForUpdate(orderNo));
+    }
+
+    private RefundEligibilityResponse evaluateOrder(Order order) {
         if (order == null) {
             throw new OrderNotFoundException();
         }
