@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估和幂等退款申请，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -135,6 +135,25 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/refunds -Headers $
 Java 在事务内重新执行政策评估并写入结果：`ELIGIBLE` 创建 `APPROVED` 但不执行，`REVIEW_REQUIRED` 创建 `PENDING_APPROVAL`，`REJECTED` 只保存拒绝结果。相同 `requestId` 和相同内容重放原响应；相同 `requestId` 携带不同内容返回 409。额外传入 `amount`、`eligible` 等字段返回 400。
 
 相同请求通过 PostgreSQL 事务咨询锁串行化，同订单申请通过订单行锁重新计算额度，避免并发重复或超额退款。退款执行和人工审批仍属于后续里程碑。
+
+### 人工审批
+
+`REVIEW_REQUIRED` 的退款申请会在同一事务中创建 `approval_tickets`，响应中的 `approvalTicketNo` 用于后续审批。
+
+使用 `ADMIN` 或 `APPROVER` 查询待审批工单：
+
+```powershell
+Invoke-RestMethod "http://localhost:8080/api/approval-tickets?status=PENDING" -Headers $headers
+```
+
+提交审批决定：
+
+```powershell
+$decision = @{ decision = "APPROVE"; decisionReason = "Manual review completed" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/approval-tickets/<ticket-no>/decision" -Headers $headers -ContentType "application/json" -Body $decision
+```
+
+`decision` 支持 `APPROVE` 或 `REJECT`，`decisionReason` 必填。审批人取自当前 JWT 用户，不从请求体读取。工单与退款在同一事务中更新为 `APPROVED` 或 `REJECTED`，重复或并发审批返回 409 `APPROVAL_STATE_CONFLICT`。`APPROVED` 仍不代表已经执行退款。
 
 ### Maven repository settings
 

@@ -1,5 +1,8 @@
 package com.actionflow.core.common.web.advice;
 
+import com.actionflow.core.approval.exception.ApprovalStateConflictException;
+import com.actionflow.core.approval.exception.ApprovalTicketNotFoundException;
+import com.actionflow.core.approval.exception.UnsupportedApprovalStatusException;
 import com.actionflow.core.common.web.dto.ApiError;
 import com.actionflow.core.order.exception.OrderNotFoundException;
 import com.actionflow.core.refund.exception.IdempotencyConflictException;
@@ -64,6 +67,23 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("REQUEST_IN_PROGRESS", "Request is still in progress"));
     }
 
+    @ExceptionHandler(ApprovalTicketNotFoundException.class)
+    ResponseEntity<ApiError> handleApprovalNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiError("APPROVAL_TICKET_NOT_FOUND", "Approval ticket not found"));
+    }
+
+    @ExceptionHandler(ApprovalStateConflictException.class)
+    ResponseEntity<ApiError> handleApprovalConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("APPROVAL_STATE_CONFLICT", "Approval ticket is already decided or inconsistent"));
+    }
+
+    @ExceptionHandler(UnsupportedApprovalStatusException.class)
+    ResponseEntity<ApiError> handleUnsupportedApprovalStatus() {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("UNSUPPORTED_TICKET_STATUS", "Unsupported approval ticket status"));
+    }
     @ExceptionHandler(DataAccessException.class)
     ResponseEntity<ApiError> handleDataAccess(DataAccessException exception) {
         log.error("Database access failed", exception);

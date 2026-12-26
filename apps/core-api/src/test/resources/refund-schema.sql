@@ -1,4 +1,4 @@
-DROP TABLE IF EXISTS refund_records;
+DROP TABLE IF EXISTS refund_records CASCADE;
 DROP TABLE IF EXISTS refund_idempotency_log;
 
 CREATE TABLE refund_idempotency_log (

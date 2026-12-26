@@ -1,5 +1,7 @@
 package com.actionflow.core.refund.service.impl;
 
+import com.actionflow.core.approval.entity.ApprovalTicket;
+import com.actionflow.core.approval.mapper.ApprovalTicketMapper;
 import com.actionflow.core.order.entity.Order;
 import com.actionflow.core.order.exception.OrderNotFoundException;
 import com.actionflow.core.order.mapper.OrderMapper;
@@ -24,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.UUID;
 
 /** 退款申请、事务与幂等处理实现。 */
@@ -32,6 +35,7 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
 
     private static final String SUPPORTED_REASON = "SEVEN_DAY_NO_REASON";
 
+    private final ApprovalTicketMapper approvalTicketMapper;
     private final OrderMapper orderMapper;
     private final RefundIdempotencyLogMapper idempotencyLogMapper;
     private final RefundRecordMapper refundRecordMapper;
@@ -39,12 +43,14 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
     private final ObjectMapper objectMapper;
 
     public RefundApplicationServiceImpl(
+            ApprovalTicketMapper approvalTicketMapper,
             OrderMapper orderMapper,
             RefundIdempotencyLogMapper idempotencyLogMapper,
             RefundRecordMapper refundRecordMapper,
             RefundPolicyService refundPolicyService,
             ObjectMapper objectMapper
     ) {
+        this.approvalTicketMapper = approvalTicketMapper;
         this.orderMapper = orderMapper;
         this.idempotencyLogMapper = idempotencyLogMapper;
         this.refundRecordMapper = refundRecordMapper;
@@ -91,6 +97,9 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
             record.setStatus(response.status());
             record.setDecisionSource("ELIGIBLE".equals(response.decision()) ? "AUTO" : "SYSTEM");
             refundRecordMapper.insert(record);
+            if ("REVIEW_REQUIRED".equals(response.decision())) {
+                insertApprovalTicket(record, request, response);
+            }
         }
         idempotencyLogMapper.updateResponseSnapshot(request.requestId(), toJson(response));
         return response;
@@ -120,6 +129,9 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
             case "REJECTED" -> "REJECTED";
             default -> throw new IllegalStateException("Unknown refund policy decision");
         };
+        String approvalTicketNo = "REVIEW_REQUIRED".equals(eligibility.decision())
+                ? "AT-" + UUID.randomUUID().toString().replace("-", "").toUpperCase()
+                : null;
         String refundNo = "REJECTED".equals(eligibility.decision())
                 ? null
                 : "RF-" + UUID.randomUUID().toString().replace("-", "").toUpperCase();
@@ -130,8 +142,28 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
                 eligibility.decision(),
                 eligibility.reasonCode(),
                 request.reasonCode(),
-                eligibility.refundableAmount()
+                eligibility.refundableAmount(),
+                approvalTicketNo
         );
+    }
+
+    private void insertApprovalTicket(
+            RefundRecord record,
+            RefundApplicationRequest request,
+            RefundApplicationResponse response
+    ) {
+        ApprovalTicket ticket = new ApprovalTicket();
+        ticket.setTicketNo(response.approvalTicketNo());
+        ticket.setRefundId(record.getId());
+        ticket.setProposedPayload(toJson(Map.of(
+                "refundNo", response.refundNo(),
+                "orderNo", request.orderNo(),
+                "requestId", request.requestId(),
+                "amount", response.amount(),
+                "requestReasonCode", request.reasonCode(),
+                "policyReasonCode", response.policyReasonCode()
+        )));
+        approvalTicketMapper.insertPending(ticket);
     }
 
     private String hashRequest(RefundApplicationRequest request) {
@@ -146,9 +178,9 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
         }
     }
 
-    private String toJson(RefundApplicationResponse response) {
+    private String toJson(Object value) {
         try {
-            return objectMapper.writeValueAsString(response);
+            return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to store idempotency response", exception);
         }

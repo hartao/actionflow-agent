@@ -10,6 +10,7 @@ public record RefundApplicationResponse(
         String decision,
         String policyReasonCode,
         String requestReasonCode,
-        BigDecimal amount
+        BigDecimal amount,
+        String approvalTicketNo
 ) {
 }
