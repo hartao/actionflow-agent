@@ -13,7 +13,7 @@ public interface OrderMapper extends BaseMapper<Order> {
 
     @Select("""
             SELECT id, order_no, customer_ref, item_summary, total_amount,
-                   currency, status, ordered_at, version, created_at, updated_at
+                   currency, status, ordered_at, delivered_at, version, created_at, updated_at
             FROM orders
             WHERE order_no = #{orderNo}
             """)
