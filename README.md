@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python 与前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path；LangGraph、RAG 与前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -158,6 +158,31 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/approval-tickets/
 ### Maven repository settings
 
 The `core-api` module includes `.mvn/settings.xml` and `.mvn/maven.config`, so Maven Wrapper uses the public Aliyun mirror without changing the developer's global Maven settings or requiring private repository credentials. In IDEA, select this file under **Build Tools → Maven → User settings file** when overriding the previous local settings.
+
+## Run agent-engine Fast Path
+
+`agent-engine` 使用 Python 3.11 和 uv。先在根目录 `.env` 配置 Java 地址和内部认证，再启动依赖：
+
+```powershell
+cd apps/agent-engine
+uv sync --dev
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m uvicorn agent_engine.main:app --host 127.0.0.1 --port 8000
+```
+
+`CORE_API_USERNAME/CORE_API_PASSWORD` 本地可使用 dev 管理员；生产应改用独立服务账号。也可配置 `CORE_API_ACCESS_TOKEN`，但静态 Token 到期后不能自动刷新。FastAPI 当前只绑定 `127.0.0.1`，不是面向公网的独立网关。
+
+确定性查询示例：
+
+```powershell
+$query = @{ intent = "ORDER_STATUS"; orderNo = "AF-DEMO-10001" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/fast-path/query -ContentType "application/json" -Body $query
+
+$query = @{ intent = "REFUND_PROGRESS"; orderNo = "AF-DEMO-10001" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/fast-path/query -ContentType "application/json" -Body $query
+```
+
+Fast Path 只调用 Java 订单/退款只读接口，不调用 LLM、不进入 ReAct，也不注册退款写工具。Python 会缓存短期 JWT，并在 401 时通过登录刷新一次；Java 业务错误保持状态码和错误码，连接失败统一返回脱敏 503。
 
 ## Start local middleware
 
