@@ -15,6 +15,8 @@ from agent_engine.graph.errors import AgentCheckpointNotFoundError
 from agent_engine.graph.schemas import AgentQuery, AgentResponse, AgentResumeRequest
 from agent_engine.refund.schemas import GuardedRefundRequest, GuardedRefundResponse
 from agent_engine.refund.service import GuardedRefundService
+from agent_engine.tools.schemas import ToolSelectionRequest, ToolSelectionResponse, SelectedToolResponse
+from harness.topk import ToolSelector
 from agent_engine.graph.service import AgentService, build_agent_graph
 from agent_engine.rag.embeddings import EmbeddingClient
 from agent_engine.rag.errors import EmbeddingDimensionError, RetrievalUnavailableError
@@ -107,6 +109,10 @@ def get_guarded_refund_service(request: Request) -> GuardedRefundService:
         )
     return request.app.state.guarded_refund_service
 
+def get_tool_selector() -> ToolSelector:
+    """返回受控工具目录的 Top-K 选择器。"""
+    return ToolSelector()
+
 @app.get("/health")
 async def health() -> dict:
     """返回 Python 编排服务健康状态。"""
@@ -157,6 +163,23 @@ async def guarded_refund_apply(
 ) -> GuardedRefundResponse:
     """通过政策检索和 Harness 执行退款或人工降级。"""
     return await service.apply(request)
+
+@app.post("/api/tools/select", response_model=ToolSelectionResponse)
+async def select_tools(request: ToolSelectionRequest) -> ToolSelectionResponse:
+    """按意图选择工具，并保留权限、政策和人工兜底。"""
+    selection = get_tool_selector().select(
+        request.intent,
+        request.query,
+        request.top_k,
+        set(request.allowed_tools) if request.allowed_tools is not None else None,
+    )
+    return ToolSelectionResponse(
+        intent=selection.intent,
+        tools=[SelectedToolResponse(name=tool.name, score=tool.score, required=tool.required) for tool in selection.tools],
+        requiredTools=list(selection.required_tools),
+        truncated=selection.truncated,
+        candidatesConsidered=selection.candidates_considered,
+    )
 
 @app.exception_handler(CoreApiError)
 async def handle_core_api_error(_: Request, exception: CoreApiError) -> JSONResponse:
