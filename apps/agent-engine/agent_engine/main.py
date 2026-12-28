@@ -13,11 +13,14 @@ from agent_engine.fastpath.service import FastPathService
 from agent_engine.graph.answer import PolicyAnswerClient
 from agent_engine.graph.errors import AgentCheckpointNotFoundError
 from agent_engine.graph.schemas import AgentQuery, AgentResponse, AgentResumeRequest
+from agent_engine.refund.schemas import GuardedRefundRequest, GuardedRefundResponse
+from agent_engine.refund.service import GuardedRefundService
 from agent_engine.graph.service import AgentService, build_agent_graph
 from agent_engine.rag.embeddings import EmbeddingClient
 from agent_engine.rag.errors import EmbeddingDimensionError, RetrievalUnavailableError
 from agent_engine.rag.repository import PostgresPolicyRepository
 from agent_engine.rag.schemas import RetrievalQuery, RetrievalResponse
+from harness.audit import PostgresAuditRepository
 from agent_engine.rag.service import PolicyRetrievalService
 
 
@@ -33,6 +36,8 @@ async def lifespan(app: FastAPI):
         await app.state.agent_answer_client.close()
     if hasattr(app.state, "agent_saver_context"):
         await app.state.agent_saver_context.__aexit__(None, None, None)
+    if getattr(app.state, "guarded_audit_repository", None) is not None:
+        await app.state.guarded_audit_repository.close()
     if getattr(app.state, "embedding_client", None) is not None:
         await app.state.embedding_client.close()
     if hasattr(app.state, "policy_repository"):
@@ -90,6 +95,18 @@ async def get_agent_service(request: Request) -> AgentService:
     return request.app.state.agent_service
 
 
+def get_guarded_refund_service(request: Request) -> GuardedRefundService:
+    """延迟创建带真实审计的退款护栏服务。"""
+    if not hasattr(request.app.state, "guarded_refund_service"):
+        audit = PostgresAuditRepository(request.app.state.settings)
+        request.app.state.guarded_audit_repository = audit
+        request.app.state.guarded_refund_service = GuardedRefundService(
+            get_core_api_gateway(request),
+            get_policy_retrieval_service(request),
+            audit,
+        )
+    return request.app.state.guarded_refund_service
+
 @app.get("/health")
 async def health() -> dict:
     """返回 Python 编排服务健康状态。"""
@@ -132,6 +149,14 @@ async def resume_agent(
     """从指定 threadId 的 interrupt 检查点恢复。"""
     return await service.resume(thread_id, request.action, request.query)
 
+
+@app.post("/api/guarded-refunds/apply", response_model=GuardedRefundResponse)
+async def guarded_refund_apply(
+    request: GuardedRefundRequest,
+    service: GuardedRefundService = Depends(get_guarded_refund_service),
+) -> GuardedRefundResponse:
+    """通过政策检索和 Harness 执行退款或人工降级。"""
+    return await service.apply(request)
 
 @app.exception_handler(CoreApiError)
 async def handle_core_api_error(_: Request, exception: CoreApiError) -> JSONResponse:

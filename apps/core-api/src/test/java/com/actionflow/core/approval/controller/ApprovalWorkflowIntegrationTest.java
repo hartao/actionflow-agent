@@ -1,8 +1,10 @@
 package com.actionflow.core.approval.controller;
 
 import com.actionflow.core.approval.dto.request.ApprovalDecisionRequest;
+import com.actionflow.core.approval.dto.request.ApprovalReviewRequest;
 import com.actionflow.core.approval.dto.response.ApprovalTicketView;
 import com.actionflow.core.approval.exception.ApprovalStateConflictException;
+import com.actionflow.core.approval.service.ApprovalReviewService;
 import com.actionflow.core.approval.service.ApprovalTicketService;
 import com.actionflow.core.refund.dto.request.RefundApplicationRequest;
 import com.actionflow.core.refund.dto.response.RefundApplicationResponse;
@@ -59,6 +61,9 @@ class ApprovalWorkflowIntegrationTest {
 
     @Autowired
     private ApprovalTicketService approvalTicketService;
+
+    @Autowired
+    private ApprovalReviewService approvalReviewService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -200,6 +205,69 @@ class ApprovalWorkflowIntegrationTest {
         assertThat(response.getBody()).contains("\"code\":\"VALIDATION_ERROR\"");
     }
 
+    @Test
+    void genericReviewShouldBeIdempotentAndListableWithoutRefund() {
+        ApprovalReviewRequest request = new ApprovalReviewRequest(
+                "trace-generic-1", "call-generic-1", "LOW_CONFIDENCE",
+                null, "policy-search", "Retrieval confidence is low");
+        ApprovalTicketView first = approvalReviewService.createReview(request);
+        ApprovalTicketView second = approvalReviewService.createReview(request);
+
+        assertThat(second.getTicketNo()).isEqualTo(first.getTicketNo());
+        assertThat(second.getStatus()).isEqualTo("PENDING");
+        assertThat(second.getRefundStatus()).isNull();
+        assertThat(second.getOrderNo()).isNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM approval_tickets", Integer.class))
+                .isEqualTo(1);
+        ResponseEntity<ApprovalTicketView[]> list = restTemplate.exchange(
+                "/api/approval-tickets?status=PENDING", HttpMethod.GET,
+                new HttpEntity<>(authorizedHeaders("APPROVER", "approver")), ApprovalTicketView[].class);
+        assertThat(list.getBody()).hasSize(1);
+    }
+
+    @Test
+    void genericReviewCanBeApprovedWithoutRefund() {
+        ApprovalTicketView ticket = approvalReviewService.createReview(new ApprovalReviewRequest(
+                "trace-generic-2", "call-generic-2", "TOOL_TIMEOUT",
+                null, "refund.apply", "Tool timed out before refund creation"));
+
+        ResponseEntity<ApprovalTicketView> response = decide(
+                ticket.getTicketNo(), new ApprovalDecisionRequest("APPROVE", "Reviewed"), "APPROVER", "approver");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getStatus()).isEqualTo("APPROVED");
+        assertThat(response.getBody().getRefundStatus()).isNull();
+        assertThat(response.getBody().getApproverUsername()).isEqualTo("approver");
+    }
+
+    @Test
+    void concurrentGenericReviewCreationShouldStayUnique() throws Exception {
+        ApprovalReviewRequest request = new ApprovalReviewRequest(
+                "trace-generic-3", "call-generic-3", "TOOL_FAILED",
+                null, "refund.apply", "Concurrent review creation");
+        List<Callable<ApprovalTicketView>> tasks = List.of(
+                () -> approvalReviewService.createReview(request),
+                () -> approvalReviewService.createReview(request)
+        );
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<ApprovalTicketView> results = executor.invokeAll(tasks).stream()
+                    .map(future -> {
+                        try {
+                            return future.get();
+                        } catch (Exception exception) {
+                            throw new AssertionError(exception);
+                        }
+                    })
+                    .toList();
+            assertThat(results.get(0).getTicketNo()).isEqualTo(results.get(1).getTicketNo());
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM approval_tickets", Integer.class))
+                    .isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
     private RefundApplicationResponse createPendingApplication() {
         return refundApplicationService.apply(new RefundApplicationRequest(
                 "AF-DEMO-10001", "SEVEN_DAY_NO_REASON", "approval-test-request"));

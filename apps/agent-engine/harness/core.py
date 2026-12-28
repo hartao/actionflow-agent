@@ -22,6 +22,11 @@ class AgentHarness:
         self._steps = 0
         self._consecutive_failures = 0
 
+    @property
+    def trace_id(self) -> str:
+        """返回本次 Harness 运行的统一追踪标识。"""
+        return self._trace_id
+
     async def execute(self, name: str, payload: dict, thread_id: str | None = None) -> ToolResult:
         """执行一次逻辑工具调用，并返回成功、失败或拦截结果。"""
         if self._deadline is None:

@@ -3,6 +3,7 @@ package com.actionflow.core.common.web.advice;
 import com.actionflow.core.approval.exception.ApprovalStateConflictException;
 import com.actionflow.core.approval.exception.ApprovalTicketNotFoundException;
 import com.actionflow.core.approval.exception.UnsupportedApprovalStatusException;
+import com.actionflow.core.approval.exception.UnsupportedReviewReasonException;
 import com.actionflow.core.common.web.dto.ApiError;
 import com.actionflow.core.order.exception.OrderNotFoundException;
 import com.actionflow.core.refund.exception.IdempotencyConflictException;
@@ -83,6 +84,11 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleUnsupportedApprovalStatus() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("UNSUPPORTED_TICKET_STATUS", "Unsupported approval ticket status"));
+    }
+    @ExceptionHandler(UnsupportedReviewReasonException.class)
+    ResponseEntity<ApiError> handleUnsupportedReviewReason() {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("UNSUPPORTED_REVIEW_REASON", "Unsupported review reason code"));
     }
     @ExceptionHandler(DataAccessException.class)
     ResponseEntity<ApiError> handleDataAccess(DataAccessException exception) {

@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path 和轻量 Harness；前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness 和受控退款申请；前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -266,6 +266,33 @@ result = await harness.execute("order", {"order_no": "AF-DEMO-10001"}, thread_id
 ```
 
 本阶段只验证假工具和 PostgreSQL 审计，不把退款写工具接入 Agent。后续 guarded-refund 才会把 Java 写接口接入 Harness，并负责人工审批降级。
+
+## Guarded refund application
+
+`POST /api/guarded-refunds/apply` 将政策检索、Harness、Java 退款申请和人工复核串起来：
+
+```powershell
+$body = @{
+    query = "七天无理由退货"
+    orderNo = "AF-DEMO-10001"
+    reasonCode = "SEVEN_DAY_NO_REASON"
+    requestId = [guid]::NewGuid().ToString()
+    topK = 3
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/guarded-refunds/apply -ContentType "application/json" -Body $body
+```
+
+处理规则：
+
+- 检索低置信度：不调用退款，创建 `REVIEW_REQUIRED` 通用复核工单。
+- Java 返回 `ELIGIBLE`：返回 `SUCCEEDED`，但不代表已经放款。
+- Java 返回 `REVIEW_REQUIRED`：使用 Java 已创建的退款审批工单，不重复创建通用复核。
+- Java 返回 `REJECTED`：返回 `REJECTED`，不重试。
+- 工具超时、越权、校验失败或其他失败：创建通用人工复核；若复核也失败，明确返回 `REVIEW_CREATION_FAILED`。
+
+`refund.apply` 明确禁止自动重试，包括超时后结果未知的情况；`approval.review` 通过 `traceId + toolCallId` 的确定性 ticket_no 保证幂等。每次申请使用独立 Harness，避免共享截止时间、步数和失败计数。
+
+通用复核允许 `approval_tickets.refund_id = NULL`，不伪造退款单；已有退款审批仍锁定退款记录并走原状态机。已有库需执行 `sql/migrations/20261228_allow_generic_approval_reviews.sql`。
 
 ## Retrieval roadmap
 
