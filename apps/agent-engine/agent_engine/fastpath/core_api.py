@@ -46,6 +46,47 @@ class CoreApiClient:
         """调用 Java 退款进度查询接口。"""
         return await self._get_json(f"/api/orders/{order_no}/refunds")
 
+    async def apply_refund(self, order_no: str, reason_code: str, request_id: str) -> dict:
+        """提交 ID-Only 退款申请，网络超时和业务失败均不重放。"""
+        return await self._send_json(
+            "POST",
+            "/api/refunds",
+            {"orderNo": order_no, "reasonCode": reason_code, "requestId": request_id},
+        )
+
+    async def create_review(
+        self,
+        trace_id: str,
+        tool_call_id: str | None,
+        reason_code: str,
+        order_no: str | None,
+        tool_name: str,
+        message: str,
+    ) -> dict:
+        """创建通用人工复核，利用 Java 确定性 ticket_no 保证幂等。"""
+        return await self._send_json(
+            "POST",
+            "/api/approval-tickets/reviews",
+            {
+                "traceId": trace_id,
+                "toolCallId": tool_call_id,
+                "reasonCode": reason_code,
+                "orderNo": order_no,
+                "toolName": tool_name,
+                "message": message,
+            },
+        )
+
+    async def _send_json(self, method: str, path: str, payload: dict) -> dict:
+        """发送受控请求，仅 401 认证失败时刷新后重放一次。"""
+        response = await self._request(method, path, json=payload)
+        if response.status_code == 401 and not self._settings.core_api_access_token.get_secret_value():
+            self._expires_at = 0.0
+            await self._refresh_token()
+            response = await self._request(method, path, json=payload, force_refresh=True)
+        if response.is_error:
+            self._raise_core_error(response)
+        return response.json()
     async def _get_json(self, path: str) -> dict:
         """执行只读 GET，必要时刷新认证后重试一次。"""
         response = await self._request("GET", path)
@@ -58,7 +99,7 @@ class CoreApiClient:
             self._raise_core_error(response)
         return response.json()
 
-    async def _request(self, method: str, path: str, force_refresh: bool = False) -> httpx.Response:
+    async def _request(self, method: str, path: str, json: dict | None = None, force_refresh: bool = False) -> httpx.Response:
         """携带当前访问令牌调用 Java 接口。"""
         token = await self._get_token(force_refresh=force_refresh)
         try:
@@ -66,6 +107,7 @@ class CoreApiClient:
                 method,
                 path,
                 headers={"Authorization": f"Bearer {token}"},
+                json=json,
             )
         except httpx.HTTPError as exception:
             raise CoreApiUnavailableError("Core API is unavailable") from exception

@@ -3,7 +3,7 @@ DROP TABLE IF EXISTS approval_tickets;
 CREATE TABLE approval_tickets (
     id BIGSERIAL PRIMARY KEY,
     ticket_no VARCHAR(64) NOT NULL UNIQUE,
-    refund_id BIGINT NOT NULL REFERENCES refund_records (id),
+    refund_id BIGINT REFERENCES refund_records (id),
     thread_id VARCHAR(128),
     status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
     proposed_payload JSONB NOT NULL,

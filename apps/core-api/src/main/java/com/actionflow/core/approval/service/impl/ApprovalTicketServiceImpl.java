@@ -67,16 +67,19 @@ public class ApprovalTicketServiceImpl implements ApprovalTicketService {
         if (!"PENDING".equals(ticket.getStatus())) {
             throw new ApprovalStateConflictException();
         }
-        RefundRecord refund = refundRecordMapper.findByIdForUpdate(ticket.getRefundId());
-        if (refund == null || !"PENDING_APPROVAL".equals(refund.getStatus())) {
-            throw new ApprovalStateConflictException();
-        }
 
         boolean approved = "APPROVE".equals(request.decision());
         String ticketStatus = approved ? "APPROVED" : "REJECTED";
-        String refundStatus = approved ? "APPROVED" : "REJECTED";
-        int refundUpdated = refundRecordMapper.updateDecisionByPending(
-                refund.getId(), refundStatus, "HUMAN");
+        int refundUpdated = 1;
+        if (ticket.getRefundId() != null) {
+            RefundRecord refund = refundRecordMapper.findByIdForUpdate(ticket.getRefundId());
+            if (refund == null || !"PENDING_APPROVAL".equals(refund.getStatus())) {
+                throw new ApprovalStateConflictException();
+            }
+            String refundStatus = approved ? "APPROVED" : "REJECTED";
+            refundUpdated = refundRecordMapper.updateDecisionByPending(
+                    refund.getId(), refundStatus, "HUMAN");
+        }
         int ticketUpdated = approvalTicketMapper.decidePending(
                 ticket.getId(), ticketStatus, request.decision(),
                 request.decisionReason().trim(), approver.getId());

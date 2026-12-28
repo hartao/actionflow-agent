@@ -24,6 +24,17 @@ public interface ApprovalTicketMapper extends BaseMapper<ApprovalTicket> {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertPending(ApprovalTicket ticket);
 
+    /** 新增或忽略同 ticket_no 的通用复核工单，避免重复创建。 */
+    @Insert("""
+            INSERT INTO approval_tickets (ticket_no, thread_id, status, proposed_payload)
+            VALUES (#{ticketNo}, #{traceId}, 'PENDING', CAST(#{proposedPayload} AS jsonb))
+            ON CONFLICT (ticket_no) DO NOTHING
+            """)
+    int insertGenericReview(
+            @Param("ticketNo") String ticketNo,
+            @Param("traceId") String traceId,
+            @Param("proposedPayload") String proposedPayload
+    );
     /** 根据工单号查询工单。 */
     @Select("""
             SELECT id, ticket_no, refund_id, thread_id, status,
@@ -70,8 +81,8 @@ public interface ApprovalTicketMapper extends BaseMapper<ApprovalTicket> {
                    t.decision, t.decision_reason, u.username AS approver_username,
                    t.created_at, t.decided_at
             FROM approval_tickets t
-            JOIN refund_records r ON r.id = t.refund_id
-            JOIN orders o ON o.id = r.order_id
+            LEFT JOIN refund_records r ON r.id = t.refund_id
+            LEFT JOIN orders o ON o.id = r.order_id
             LEFT JOIN sys_user u ON u.id = t.approver_id
             WHERE t.ticket_no = #{ticketNo}
             """)
@@ -86,8 +97,8 @@ public interface ApprovalTicketMapper extends BaseMapper<ApprovalTicket> {
                    t.decision, t.decision_reason, u.username AS approver_username,
                    t.created_at, t.decided_at
             FROM approval_tickets t
-            JOIN refund_records r ON r.id = t.refund_id
-            JOIN orders o ON o.id = r.order_id
+            LEFT JOIN refund_records r ON r.id = t.refund_id
+            LEFT JOIN orders o ON o.id = r.order_id
             LEFT JOIN sys_user u ON u.id = t.approver_id
             WHERE t.status = #{status}
             ORDER BY t.created_at DESC, t.id DESC
