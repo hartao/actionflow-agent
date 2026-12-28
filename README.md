@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness 和受控退款申请；前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请和动态工具 Top-K；前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -293,6 +293,29 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/guarded-refunds/ap
 `refund.apply` 明确禁止自动重试，包括超时后结果未知的情况；`approval.review` 通过 `traceId + toolCallId` 的确定性 ticket_no 保证幂等。每次申请使用独立 Harness，避免共享截止时间、步数和失败计数。
 
 通用复核允许 `approval_tickets.refund_id = NULL`，不伪造退款单；已有退款审批仍锁定退款记录并走原状态机。已有库需执行 `sql/migrations/20261228_allow_generic_approval_reviews.sql`。
+
+## Dynamic tool Top-K
+
+`POST /api/tools/select` 根据 intent 和确定性关键词为候选工具排序。Top-K 只影响候选顺序和数量，不能改变 `agent_allowed`、外部白名单或强制工具集合。
+
+| Intent | 强制保留工具 |
+| --- | --- |
+| `ORDER_STATUS` | `order.get` |
+| `REFUND_PROGRESS` | `refund.progress` |
+| `POLICY_QUESTION` | `policy.search` |
+| `REFUND_REQUEST` | `policy.search`＋`approval.review` |
+| `REVIEW_REQUIRED` | `approval.review` |
+
+`approval.decide` 的 `agent_allowed=false`，任何 Top-K 都不会向 Agent 返回。即使 `topK=1`，`REFUND_REQUEST` 仍返回政策和人工复核两个强制工具；如果外部白名单排除了某个工具，选择器也不会自行补回。
+
+示例：
+
+```powershell
+$body = @{ intent = "REFUND_REQUEST"; query = "申请大额退款"; topK = 1 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/tools/select -ContentType "application/json" -Body $body
+```
+
+真实返回中 `candidatesConsidered=5`、`requiredTools=[policy.search, approval.review]`、`truncated=true`。9 个离线评测场景的强制工具召回率为 100%；这只证明强制规则未被裁剪，不代表业务执行成功率。
 
 ## Retrieval roadmap
 
