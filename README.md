@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索和只读 LangGraph Agent Path；前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path 和轻量 Harness；前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -244,6 +244,28 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/agent/threads/demo
 PostgreSQL Checkpointer 自动创建 `checkpoints`、`checkpoint_blobs`、`checkpoint_writes`、`checkpoint_migrations` 四张表，只保存图状态。Windows 下请统一使用 `python -m agent_engine.run` 启动，入口通过 `asyncio:SelectorEventLoop` 兼容 psycopg 异步连接，不要直接使用默认 Proactor 模式。
 
 当前注入检查是确定性规则基线，不等于完整 Prompt 注入防护；后续 Harness 还需补充工具白名单、步数、超时、审计和失败重试。
+
+## Agent Harness core
+
+`apps/agent-engine/harness/` 提供不依赖重框架的工具执行护栏：
+
+- `ToolSpec`：工具名、Pydantic 输入模型、异步处理器、幂等标识和瞬时异常类型。
+- `HarnessLimits`：最大逻辑步数、单次/总超时、最大重试次数和连续失败上限。
+- `AgentHarness.execute()`：白名单检查、额外字段拒绝、超时截断、有限重试和状态返回。
+- `ToolResult`：`SUCCEEDED/FAILED/BLOCKED`、trace_id、tool_call_id、错误码、尝试次数和耗时。
+- `PostgresAuditRepository`：执行前写 STARTED，每次尝试后更新 SUCCEEDED/FAILED，未执行则直接写 BLOCKED。
+
+重试只适用于“幂等工具＋声明的瞬时异常”，每次尝试使用新的 tool_call_id、共享同一 trace_id。异步处理器必须响应取消；不能取消的同步阻塞函数不能直接当作可硬截断的工具。
+
+示例：
+
+```python
+result = await harness.execute("order", {"order_no": "AF-DEMO-10001"}, thread_id="demo-thread")
+# result.status: SUCCEEDED / FAILED / BLOCKED
+# 额外传入 amount 会返回 VALIDATION_FAILED，不执行底层工具。
+```
+
+本阶段只验证假工具和 PostgreSQL 审计，不把退款写工具接入 Agent。后续 guarded-refund 才会把 Java 写接口接入 Harness，并负责人工审批降级。
 
 ## Retrieval roadmap
 
