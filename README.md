@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path；LangGraph、RAG 与前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path 和 PostgreSQL 政策检索；LangGraph 与前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -194,6 +194,34 @@ docker compose --env-file .env -f deploy/docker-compose.dev.yml ps
 ```
 
 PostgreSQL and Redis are bound to `127.0.0.1` only. The SQL initialization script runs only for a new PostgreSQL volume.
+
+## Policy retrieval
+
+已通过真实 OpenAI 兼容中转站验证 chat、tool_calling 和 embeddings；当前 embedding 模型为 `BGE-M3`，实测维度为 **1024**，`policy_chunks.embedding` 已对齐为 `vector(1024)`。密钥和中转站地址只保存在本地 `.env`。
+
+运行连通性探测（只输出状态和维度）：
+
+```powershell
+cd apps/agent-engine
+.\.venv\Scripts\python.exe -m agent_engine.rag.openai_probe
+```
+
+为缺少向量的政策片段生成 embedding：
+
+```powershell
+.\.venv\Scripts\python.exe -m agent_engine.rag.embed_policies
+```
+
+调用政策检索：
+
+```powershell
+$body = @{ query = "签收后七天可以退货吗"; topK = 3 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/retrieval/query -ContentType "application/json" -Body $body
+```
+
+`VECTOR` 表示向量相似度达到阈值（默认 0.65）；embedding 不可用或向量低分时，使用政策编码＋参数化中文关键词匹配作为 `KEYWORD_FALLBACK`。没有可靠结果时返回 `REVIEW_REQUIRED`，不得继续自动退款。embedding 维度不匹配会单独返回 `EMBEDDING_DIMENSION_MISMATCH`，不会被关键词结果掩盖。
+
+新库使用更新后的 `sql/init.sql`；已有库按 `sql/migrations/README.md` 执行 `20261227_align_policy_embedding_dimension.sql`。迁移遇到已有非空向量会失败，必须先备份并重新生成，不能静默删除向量。
 
 ## Retrieval roadmap
 

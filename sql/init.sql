@@ -99,7 +99,7 @@ CREATE TABLE policy_chunks (
         to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(content, ''))
     ) STORED,
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-    embedding vector(1536),
+    embedding vector(1024),
     effective_from TIMESTAMPTZ NOT NULL,
     effective_to TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
