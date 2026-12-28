@@ -1,13 +1,19 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from agent_engine.config import Settings
 from agent_engine.fastpath.core_api import CoreApiClient, CoreApiGateway
 from agent_engine.fastpath.errors import CoreApiError, CoreApiUnavailableError
 from agent_engine.fastpath.schemas import FastPathQuery
 from agent_engine.fastpath.service import FastPathService
+from agent_engine.graph.answer import PolicyAnswerClient
+from agent_engine.graph.errors import AgentCheckpointNotFoundError
+from agent_engine.graph.schemas import AgentQuery, AgentResponse, AgentResumeRequest
+from agent_engine.graph.service import AgentService, build_agent_graph
 from agent_engine.rag.embeddings import EmbeddingClient
 from agent_engine.rag.errors import EmbeddingDimensionError, RetrievalUnavailableError
 from agent_engine.rag.repository import PostgresPolicyRepository
@@ -17,11 +23,16 @@ from agent_engine.rag.service import PolicyRetrievalService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """创建共享客户端，并在停止时关闭可选检索资源。"""
+    """创建共享客户端，并在停止时关闭检索与检查点资源。"""
     app.state.settings = Settings()
+    app.state.agent_init_lock = asyncio.Lock()
     app.state.core_api_gateway = CoreApiClient(app.state.settings)
     yield
     await app.state.core_api_gateway.close()
+    if getattr(app.state, "agent_answer_client", None) is not None:
+        await app.state.agent_answer_client.close()
+    if hasattr(app.state, "agent_saver_context"):
+        await app.state.agent_saver_context.__aexit__(None, None, None)
     if getattr(app.state, "embedding_client", None) is not None:
         await app.state.embedding_client.close()
     if hasattr(app.state, "policy_repository"):
@@ -55,6 +66,30 @@ def get_policy_retrieval_service(request: Request) -> PolicyRetrievalService:
     return request.app.state.policy_retrieval_service
 
 
+async def get_agent_service(request: Request) -> AgentService:
+    """延迟初始化只读图和 PostgreSQL Checkpointer，并避免并发重复初始化。"""
+    if not hasattr(request.app.state, "agent_service"):
+        async with request.app.state.agent_init_lock:
+            if not hasattr(request.app.state, "agent_service"):
+                settings = request.app.state.settings
+                retrieval_service = get_policy_retrieval_service(request)
+                answer_client = PolicyAnswerClient(settings)
+                saver_context = AsyncPostgresSaver.from_conn_string(settings.postgres_dsn)
+                try:
+                    saver = await saver_context.__aenter__()
+                    await saver.setup()
+                except Exception:
+                    await saver_context.__aexit__(None, None, None)
+                    await answer_client.close()
+                    raise
+                request.app.state.agent_answer_client = answer_client
+                request.app.state.agent_saver_context = saver_context
+                request.app.state.agent_service = AgentService(
+                    build_agent_graph(retrieval_service, answer_client, saver)
+                )
+    return request.app.state.agent_service
+
+
 @app.get("/health")
 async def health() -> dict:
     """返回 Python 编排服务健康状态。"""
@@ -77,6 +112,25 @@ async def retrieval_query(
 ) -> RetrievalResponse:
     """执行向量优先、中文关键词兜底的政策检索。"""
     return await service.retrieve(query.query, query.top_k)
+
+
+@app.post("/api/agent/query", response_model=AgentResponse)
+async def agent_query(
+    query: AgentQuery,
+    service: AgentService = Depends(get_agent_service),
+) -> AgentResponse:
+    """执行只读 Agent 图，低置信度或注入时暂停并转人工。"""
+    return await service.ask(query.query, query.thread_id, query.top_k)
+
+
+@app.post("/api/agent/threads/{thread_id}/resume", response_model=AgentResponse)
+async def resume_agent(
+    thread_id: str,
+    request: AgentResumeRequest,
+    service: AgentService = Depends(get_agent_service),
+) -> AgentResponse:
+    """从指定 threadId 的 interrupt 检查点恢复。"""
+    return await service.resume(thread_id, request.action, request.query)
 
 
 @app.exception_handler(CoreApiError)
@@ -114,4 +168,13 @@ async def handle_retrieval_unavailable(_: Request, __: RetrievalUnavailableError
     return JSONResponse(
         status_code=503,
         content={"code": "RETRIEVAL_UNAVAILABLE", "message": "Policy retrieval is unavailable"},
+    )
+
+
+@app.exception_handler(AgentCheckpointNotFoundError)
+async def handle_checkpoint_not_found(_: Request, __: AgentCheckpointNotFoundError) -> JSONResponse:
+    """指定 threadId 没有可恢复检查点时返回 404。"""
+    return JSONResponse(
+        status_code=404,
+        content={"code": "AGENT_CHECKPOINT_NOT_FOUND", "message": "Agent checkpoint not found"},
     )

@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path 和 PostgreSQL 政策检索；LangGraph 与前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索和只读 LangGraph Agent Path；前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -167,7 +167,7 @@ The `core-api` module includes `.mvn/settings.xml` and `.mvn/maven.config`, so M
 cd apps/agent-engine
 uv sync --dev
 .\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m uvicorn agent_engine.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m agent_engine.run
 ```
 
 `CORE_API_USERNAME/CORE_API_PASSWORD` 本地可使用 dev 管理员；生产应改用独立服务账号。也可配置 `CORE_API_ACCESS_TOKEN`，但静态 Token 到期后不能自动刷新。FastAPI 当前只绑定 `127.0.0.1`，不是面向公网的独立网关。
@@ -222,6 +222,28 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/retrieval/query -C
 `VECTOR` 表示向量相似度达到阈值（默认 0.65）；embedding 不可用或向量低分时，使用政策编码＋参数化中文关键词匹配作为 `KEYWORD_FALLBACK`。没有可靠结果时返回 `REVIEW_REQUIRED`，不得继续自动退款。embedding 维度不匹配会单独返回 `EMBEDDING_DIMENSION_MISMATCH`，不会被关键词结果掩盖。
 
 新库使用更新后的 `sql/init.sql`；已有库按 `sql/migrations/README.md` 执行 `20261227_align_policy_embedding_dimension.sql`。迁移遇到已有非空向量会失败，必须先备份并重新生成，不能静默删除向量。
+
+## Read-only Agent Path
+
+`POST /api/agent/query` 使用四个 LangGraph 节点：安全检查、政策检索、只读答案生成和人工暂停。图中不注册退款申请、审批或执行工具。`BLOCKED` 表示提示注入或写操作意图，`REVIEW_REQUIRED` 表示需要人工补充信息，`resumeRequired=true` 表示存在可恢复的 interrupt。
+
+```powershell
+$body = @{ query = "refund"; threadId = "demo-thread-1"; topK = 3 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/agent/query -ContentType "application/json" -Body $body
+```
+
+使用同一 `threadId` 恢复：
+
+```powershell
+$resume = @{ action = "RETRY"; query = "七天无理由退货" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/agent/threads/demo-thread-1/resume -ContentType "application/json" -Body $resume
+
+# 也可以使用 {"action":"STOP"} 结束暂停。
+```
+
+PostgreSQL Checkpointer 自动创建 `checkpoints`、`checkpoint_blobs`、`checkpoint_writes`、`checkpoint_migrations` 四张表，只保存图状态。Windows 下请统一使用 `python -m agent_engine.run` 启动，入口通过 `asyncio:SelectorEventLoop` 兼容 psycopg 异步连接，不要直接使用默认 Proactor 模式。
+
+当前注入检查是确定性规则基线，不等于完整 Prompt 注入防护；后续 Harness 还需补充工具白名单、步数、超时、审计和失败重试。
 
 ## Retrieval roadmap
 
