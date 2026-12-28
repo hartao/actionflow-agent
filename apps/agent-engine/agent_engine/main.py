@@ -8,15 +8,24 @@ from agent_engine.fastpath.core_api import CoreApiClient, CoreApiGateway
 from agent_engine.fastpath.errors import CoreApiError, CoreApiUnavailableError
 from agent_engine.fastpath.schemas import FastPathQuery
 from agent_engine.fastpath.service import FastPathService
+from agent_engine.rag.embeddings import EmbeddingClient
+from agent_engine.rag.errors import EmbeddingDimensionError, RetrievalUnavailableError
+from agent_engine.rag.repository import PostgresPolicyRepository
+from agent_engine.rag.schemas import RetrievalQuery, RetrievalResponse
+from agent_engine.rag.service import PolicyRetrievalService
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """创建并关闭共享 Java HTTP 客户端。"""
-    gateway = CoreApiClient(Settings())
-    app.state.core_api_gateway = gateway
+    """创建共享客户端，并在停止时关闭可选检索资源。"""
+    app.state.settings = Settings()
+    app.state.core_api_gateway = CoreApiClient(app.state.settings)
     yield
-    await gateway.close()
+    await app.state.core_api_gateway.close()
+    if getattr(app.state, "embedding_client", None) is not None:
+        await app.state.embedding_client.close()
+    if hasattr(app.state, "policy_repository"):
+        await app.state.policy_repository.close()
 
 
 app = FastAPI(title="ActionFlow Agent Engine", lifespan=lifespan)
@@ -25,6 +34,25 @@ app = FastAPI(title="ActionFlow Agent Engine", lifespan=lifespan)
 def get_core_api_gateway(request: Request) -> CoreApiGateway:
     """从应用状态取得只读 Java 客户端，便于测试替换。"""
     return request.app.state.core_api_gateway
+
+
+def get_policy_retrieval_service(request: Request) -> PolicyRetrievalService:
+    """延迟创建检索服务，避免非检索测试依赖 PostgreSQL。"""
+    if not hasattr(request.app.state, "policy_retrieval_service"):
+        settings = request.app.state.settings
+        repository = PostgresPolicyRepository(settings)
+        embedding_client = None
+        if settings.openai_base_url and settings.openai_embedding_model:
+            embedding_client = EmbeddingClient(settings)
+        request.app.state.policy_repository = repository
+        request.app.state.embedding_client = embedding_client
+        request.app.state.policy_retrieval_service = PolicyRetrievalService(
+            repository=repository,
+            embedding_client=embedding_client,
+            vector_threshold=settings.retrieval_vector_threshold,
+            default_top_k=settings.retrieval_top_k,
+        )
+    return request.app.state.policy_retrieval_service
 
 
 @app.get("/health")
@@ -42,6 +70,15 @@ async def fast_path_query(
     return await FastPathService(gateway).query(query)
 
 
+@app.post("/api/retrieval/query", response_model=RetrievalResponse)
+async def retrieval_query(
+    query: RetrievalQuery,
+    service: PolicyRetrievalService = Depends(get_policy_retrieval_service),
+) -> RetrievalResponse:
+    """执行向量优先、中文关键词兜底的政策检索。"""
+    return await service.retrieve(query.query, query.top_k)
+
+
 @app.exception_handler(CoreApiError)
 async def handle_core_api_error(_: Request, exception: CoreApiError) -> JSONResponse:
     """透传 Java 已脱敏的业务错误。"""
@@ -54,4 +91,27 @@ async def handle_core_api_unavailable(_: Request, __: CoreApiUnavailableError) -
     return JSONResponse(
         status_code=503,
         content={"code": "CORE_API_UNAVAILABLE", "message": "Core API is unavailable"},
+    )
+
+
+@app.exception_handler(EmbeddingDimensionError)
+async def handle_embedding_dimension_error(_: Request, exception: EmbeddingDimensionError) -> JSONResponse:
+    """明确报告向量维度不匹配，避免静默写错表结构。"""
+    return JSONResponse(
+        status_code=503,
+        content={
+            "code": "EMBEDDING_DIMENSION_MISMATCH",
+            "message": "Embedding dimension does not match policy schema",
+            "expected": exception.expected,
+            "actual": exception.actual,
+        },
+    )
+
+
+@app.exception_handler(RetrievalUnavailableError)
+async def handle_retrieval_unavailable(_: Request, __: RetrievalUnavailableError) -> JSONResponse:
+    """PostgreSQL 检索不可用时返回脱敏 503。"""
+    return JSONResponse(
+        status_code=503,
+        content={"code": "RETRIEVAL_UNAVAILABLE", "message": "Policy retrieval is unavailable"},
     )

@@ -1,60 +1,68 @@
 # Session Handoff
 
-- **更新时间**: 2026-12-26 11:23
-- **当前目标**: 在 Python `agent-engine` 建立确定性只读 Fast Path，订单状态与退款进度直连 Java，避免简单诉求进入 LLM/ReAct。
-- **来源锚点**: 当前分支 `feat/agent-engine-fast-path`；基点/远程 main `cb39ee7d4a0fcab99c8168d3bd40af60e70bb6c8`；开发目录 `D:\ActionFlow-Agent`。
+- **更新时间**: 2026-12-27 15:05
+- **当前目标**: 基于实测 BGE-M3 1024 维 embedding，建立 PostgreSQL/pgvector 政策向量检索与中文关键词兜底，低置信度 fail closed 转人工。
+- **来源锚点**: 当前分支 `feat/agent-engine-policy-retrieval`；基点/远程 main `7ca3ee4af609cfb06a252c8b3d2a7d31ba6ee7e7`；开发目录 `D:\ActionFlow-Agent`。
 
 ## 1. 当前精确状态（Verified State）
 
 - **文件/Git 状态**:
-  - 当前分支由 AI 从包含人工审批 PR #11 的最新 main 创建；所有修改尚未提交、尚未推送。
-  - 新增 `apps/agent-engine/pyproject.toml`、`uv.lock`、`agent_engine/config.py`、`main.py`、`fastpath/` 和 pytest 测试。
-  - 依赖仅 FastAPI、httpx、Pydantic Settings、Uvicorn 及测试库；没有 LangGraph、OpenAI SDK、ReAct 或新中间件。
-  - 更新 `.env.example`、README 和本交接文件；未修改 Java 代码、数据库或生产部署方式。
-  - 所有 Python 函数和方法均已补充中文 docstring，并在 AGENTS/ENGINEERING 中固化为后续规范。
-- **接口与安全边界**:
-  - `GET /health` 返回 `{"status":"UP","service":"agent-engine"}`。
-  - `POST /api/fast-path/query` 接受 `intent=ORDER_STATUS|REFUND_PROGRESS` 和 `orderNo`，按枚举直接选择 Java 只读 API。
-  - FastPathService 依赖 CoreApiGateway Protocol；测试 FakeGateway 证明每次只调用对应只读方法，非法 intent 返回 422 且零工具调用。
-  - CoreApiClient 使用共享 AsyncClient 和短期 JWT 缓存，提前 30 秒刷新；401 时使缓存失效并重新登录一次，不执行任何业务写请求。
-  - Java 已脱敏错误保持状态码和 payload；连接/配置失败统一返回 503 `CORE_API_UNAVAILABLE`。
-  - 本地 `.env` 已配置 CORE_API_USERNAME/PASSWORD，未打印或提交；FastAPI 只绑定 127.0.0.1，不作为公网网关。
+  - 当前分支由 AI 从包含 Fast Path PR #12 的最新 main 创建；所有修改尚未提交、尚未推送。
+  - 新增 `rag/openai_probe.py`、`embeddings.py`、`models.py`、`schemas.py`、`errors.py`、`repository.py`、`service.py`、`embed_policies.py` 及相关测试。
+  - `Settings` 新增 OpenAI、PostgreSQL DSN、1024 维与检索阈值配置；`main.py` 增加延迟创建的 `POST /api/retrieval/query` 和资源释放。
+  - `pyproject.toml`/`uv.lock` 新增 asyncpg 0.32.0；`sql/init.sql` 与迁移脚本将 embedding 调整为 1024。
+  - 更新 `.env.example`、README、迁移 README 和本交接文件；未修改 Java 业务代码或新增中间件。
+- **真实模型探测**:
+  - `python -m agent_engine.rag.openai_probe` 实测：chat_ok=true、tool_calling_ok=true、embedding_dimension=1024、embedding_model=BGE-M3。
+  - 探测脚本只输出布尔状态和维度，不输出 Key、Token、完整响应或中转站地址。
+- **检索与降级边界**:
+  - `POST /api/retrieval/query` 接受 query/topK，向量相似度默认阈值为 0.65。
+  - 向量达到阈值返回 `OK/VECTOR`；embedding 网络故障或向量低分尝试参数化中文 ILIKE 关键词匹配，返回 `OK/KEYWORD_FALLBACK`。
+  - 不依赖 `content_tsvector('simple')` 做中文长句兜底；当前只使用演示 `REFUND-DEMO` 政策编码规则。
+  - 无政策匹配或无可靠结果返回 `REVIEW_REQUIRED/NONE`，不返回片段，不进入自动退款。
+  - embedding 维度不一致单独报 `EMBEDDING_DIMENSION_MISMATCH`，不被关键词结果掩盖。
+  - asyncpg 连接池 min=1/max=5，按需初始化并用 asyncio.Lock 防止并发重复创建。
+- **数据库与真实数据**:
+  - 本地迁移前确认非空向量数为 0，迁移后 `policy_chunks.embedding` 为 `vector(1024)`。
+  - `python -m agent_engine.rag.embed_policies` 使用真实 BGE-M3 为 2 条演示政策写入向量；数据库 `vector_dims` 均为 1024。
+  - 完整 `init.sql` 已在临时空库验证为 `vector(1024)`；迁移在空向量场景执行成功；临时数据库已删除。
+  - 迁移遇到已有非空向量会失败，不静默删除数据；本地两条真实演示向量保留供后续测试。
 - **已验证结果**:
-  - `.\.venv\Scripts\python.exe -m pytest -q`：9 passed、0 failed、0 skipped。
-  - 测试覆盖健康检查、两种 intent、Java 404、连接失败脱敏、非法 intent、无 LLM/ReAct/写依赖、JWT 缓存和 401 刷新。
-  - 有 1 条 StarletteDeprecationWarning（TestClient 建议未来迁移 httpx2），不影响测试结果，未隐藏。
-  - `uv lock --check` 成功，锁文件可复现。
-  - 实际启动 Java＋FastAPI：health 200；ORDER_STATUS 与 Java 原始订单字段一致；REFUND_PROGRESS 与 Java 原始退款列表一致；未知订单 404。
-  - Java 和 FastAPI 手动进程均已停止，8080/8000 无监听；PostgreSQL/Redis 继续运行。
+  - `.\.venv\Scripts\python.exe -m pytest -q`：20 passed、0 failed、0 skipped，含 1 条既有 TestClientDeprecationWarning。
+  - 测试覆盖向量通过、向量低分兜底、embedding 故障兜底、无匹配/低置信度、维度错误不掩盖、API 映射、维度校验和 pgvector 文本格式。
+  - 真实 API：`签收后七天可以退货吗` 返回 OK/VECTOR/0.764436，命中七天政策；`大额退款需要人工复核吗` 返回 OK/VECTOR/0.752987，命中高风险复核政策。
+  - 模拟 embedding 地址不可用后，`七天无理由退货` 返回 OK/KEYWORD_FALLBACK/0.99；`refund` 返回 REVIEW_REQUIRED/LOW_CONFIDENCE；天气问题返回 NO_POLICY_MATCH。
+  - FastAPI 已停止，8000 无监听；PostgreSQL/Redis 继续运行。
 - **明确未做**:
-  - 无 LangGraph Agent Path、RAG、自然语言路由、Harness、SSE、退款写工具或前端页面。
+  - 无 LangGraph、ReAct、RAG 重排、RRF、多政策编码路由、ES/Milvus 生产部署或自动退款。
 
 ## 2. 关键决策与原因（Decisions & Why）
 
-- **显式 intent 路由**: 当前只接受确定性枚举，避免为了“智能”而在简单查询前增加 LLM 分类成本和不确定性。
-- **Protocol 隔离 Java 客户端**: FastPathService 不直接依赖 httpx，测试可精确证明只读调用，后续 Harness 也可复用边界。
-- **短期 JWT 缓存**: 避免每次 Fast Path 查询都重新登录，同时不引入持久 Token 或新认证中间件。
-- **只读刷新策略**: 401 仅重新登录并重放 GET，不涉及退款写操作，不与后续 Harness 通用重试框架混写。
-- **uv lock**: 固定 Python 3.11 环境依赖，保证本地与后续 CI 可复现。
+- **先实测再改维度**: 真实 BGE-M3 为 1024，未按常见 1536 或其他国产模型猜测。
+- **向量优先＋规则兜底**: 保留 pgvector 语义召回，同时避免 `simple` 分词导致中文检索失效。
+- **区分故障类型**: 网络故障允许降级，维度配置错误必须清晰失败，避免错误数据悄悄入库。
+- **迁移保护已有向量**: 非空向量必须先备份重嵌，不允许为了改表而删除政策证据。
+- **连接池延迟初始化**: Fast Path 测试不依赖 PostgreSQL，生产连接数保持小且有界。
 
 ## 3. 已排除的死胡同（Dead Ends - 切勿重试）
 
-- ❌ 把简单订单/退款查询放进 ReAct —— 增加延迟和 Token 消耗，当前直接调用 Java。
-- ❌ 用文本搜索 ReAct 单词证明无依赖 —— 会误伤中文注释；已改为 AST 解析 imports 和检查 Service 写调用。
-- ❌ 401 后保留原缓存继续重试 —— 会重复 401；当前先失效缓存再登录一次。
-- ❌ 将 FastAPI 暴露为公网网关 —— 当前只绑定 loopback，后续仍由 Java 对外承接前端。
+- ❌ 未探测就保留 vector(1536) 或猜成 1024 —— 本次先用真实 BGE-M3 探测，再迁移。
+- ❌ 维度错误时静默使用关键词成功结果 —— 配置问题必须暴露，当前单独异常和 503。
+- ❌ 把已有向量直接 ALTER TYPE 而不检查 —— 迁移在存在向量时失败，要求重新生成。
+- ❌ 用 `simple` 全文检索作为中文唯一兜底 —— 当前使用参数化 ILIKE 和确定性评分。
+- ❌ 低置信度继续给政策片段并自动退款 —— 当前返回 REVIEW_REQUIRED 和空 chunks。
 
 ## 4. 精确锚点与下一步（Next Immediate Steps）
 
 - **核心相关文件**:
-  - `apps/agent-engine/agent_engine/fastpath/service.py`（确定性 intent 分发）
-  - `apps/agent-engine/agent_engine/fastpath/core_api.py`（Java 只读客户端和 JWT 缓存）
-  - `apps/agent-engine/agent_engine/main.py`（FastAPI、依赖注入和异常映射）
-  - `apps/agent-engine/tests/test_fastpath.py`
-  - `apps/agent-engine/tests/test_core_api_client.py`
-  - `apps/agent-engine/pyproject.toml` 与 `uv.lock`
+  - `apps/agent-engine/agent_engine/rag/openai_probe.py`（真实 chat/tool/embedding 探测）
+  - `apps/agent-engine/agent_engine/rag/embeddings.py`（异步 embedding 与维度校验）
+  - `apps/agent-engine/agent_engine/rag/repository.py`（pgvector/关键词 SQL 与连接池）
+  - `apps/agent-engine/agent_engine/rag/service.py`（向量优先、关键词兜底和降级）
+  - `apps/agent-engine/agent_engine/rag/embed_policies.py`（缺失向量入库）
+  - `sql/migrations/20261227_align_policy_embedding_dimension.sql`
 - **下一步动作（按顺序）**:
-  1. 用户检查最终 `git status`、完整 Diff 和暂存内容，确认无 `.env`、`.venv`、Token、缓存或构建产物。
-  2. 用户提交，建议 `feat(agent-engine): 新增只读 Fast Path 查询`，再推送并创建 PR。
-  3. PR 记录 9 passed、TestClient 警告和 Java/FastAPI 实际响应一致证据；用户自审并合并。
-  4. 合并后进入 `feat/agent-engine-policy-retrieval`：先实测 OpenAI 兼容中转站 embedding 维度，再调整 vector 表结构和中文检索兜底，禁止先猜维度。
+  1. 用户检查最终 `git status`、完整 Diff 和暂存内容，确认无 `.env`、`.venv`、Key、Token、临时数据库或缓存。
+  2. 用户提交，建议 `feat(agent-engine): 新增 PostgreSQL 政策检索`，再推送并创建 PR。
+  3. PR 记录真实 BGE-M3 1024 探测、20 passed、迁移/初始化和 VECTOR/KEYWORD_FALLBACK/REVIEW_REQUIRED 实测证据；用户自审并合并。
+  4. 合并后进入 `feat/agent-engine-langgraph-readonly`：只读 Agent Path、检查点恢复、Prompt 注入与低置信度转人工，不注册退款写工具。
