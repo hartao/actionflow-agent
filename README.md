@@ -392,6 +392,15 @@ $env:OUTBOX_RETRY_DELAY_SECONDS="30"
 
 已有库执行 `sql/migrations/20261229_add_refund_outbox.sql`。本实现不宣称外部通知的端到端 exactly-once；如果未来接入 Webhook/MQ，仍需单独处理外部去重、签名、重试和对账。
 
+## CI
+
+`.github/workflows/ci.yml` 在 main push 和 PR 时运行两个任务：
+
+- Java 21：Maven Wrapper `clean test`，使用 GitHub Actions 的 Docker 执行 Testcontainers。
+- Python 3.11：`uv sync --dev`、pytest、`eval.run_ablation` 和报告可复现检查。
+
+CI 不需要 OpenAI Key、公司 Maven 仓库、生产数据库或 2C2G 服务器构建。2C2G 仍只拉取镜像部署。
+
 ## Retrieval roadmap
 
 The production baseline is PostgreSQL + pgvector. Elasticsearch and Milvus will be added as optional local learning profiles for BM25, vector recall, RRF fusion and benchmark comparisons; they will not be deployed on the 2C2G production server.

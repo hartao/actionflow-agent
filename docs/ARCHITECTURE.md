@@ -40,4 +40,4 @@ PostgreSQL Outbox 是可选能力，当前具体的内部消费者为 `notificat
 - 处理器默认关闭，只在存在真实消费者时启用，不纳入初始 2C2G 生产基线。
 ## 暂缓项
 
-Nginx、Langfuse Cloud、GitHub Actions、腾讯云 TCR 和云端部署均不纳入初始骨架里程碑。
+Nginx、Langfuse Cloud、腾讯云 TCR 和云端部署不纳入初始骨架里程碑；GitHub Actions 已用于 Java/Python 测试，不属于部署。
