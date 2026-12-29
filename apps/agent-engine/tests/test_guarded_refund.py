@@ -199,7 +199,7 @@ async def test_core_api_does_not_retry_refund_on_network_error():
         calls += 1
         raise httpx.ConnectError("unavailable")
 
-    client = CoreApiClient(Settings(core_api_base_url="http://core.test"))
+    client = CoreApiClient(Settings(core_api_base_url="http://core.test", core_api_username="service-user", core_api_password="service-password"))
     await client.close()
     client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://core.test")
     try:
