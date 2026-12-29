@@ -2,6 +2,7 @@ package com.actionflow.core.refund.service.impl;
 
 import com.actionflow.core.approval.entity.ApprovalTicket;
 import com.actionflow.core.approval.mapper.ApprovalTicketMapper;
+import com.actionflow.core.outbox.service.OutboxService;
 import com.actionflow.core.order.entity.Order;
 import com.actionflow.core.order.exception.OrderNotFoundException;
 import com.actionflow.core.order.mapper.OrderMapper;
@@ -36,6 +37,7 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
     private static final String SUPPORTED_REASON = "SEVEN_DAY_NO_REASON";
 
     private final ApprovalTicketMapper approvalTicketMapper;
+    private final OutboxService outboxService;
     private final OrderMapper orderMapper;
     private final RefundIdempotencyLogMapper idempotencyLogMapper;
     private final RefundRecordMapper refundRecordMapper;
@@ -44,6 +46,7 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
 
     public RefundApplicationServiceImpl(
             ApprovalTicketMapper approvalTicketMapper,
+            OutboxService outboxService,
             OrderMapper orderMapper,
             RefundIdempotencyLogMapper idempotencyLogMapper,
             RefundRecordMapper refundRecordMapper,
@@ -51,6 +54,7 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
             ObjectMapper objectMapper
     ) {
         this.approvalTicketMapper = approvalTicketMapper;
+        this.outboxService = outboxService;
         this.orderMapper = orderMapper;
         this.idempotencyLogMapper = idempotencyLogMapper;
         this.refundRecordMapper = refundRecordMapper;
@@ -97,6 +101,7 @@ public class RefundApplicationServiceImpl implements RefundApplicationService {
             record.setStatus(response.status());
             record.setDecisionSource("ELIGIBLE".equals(response.decision()) ? "AUTO" : "SYSTEM");
             refundRecordMapper.insert(record);
+            outboxService.recordRefundStatus(record);
             if ("REVIEW_REQUIRED".equals(response.decision())) {
                 insertApprovalTicket(record, request, response);
             }

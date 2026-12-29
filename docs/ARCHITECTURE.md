@@ -32,13 +32,12 @@ PostgreSQL 基线不得把 `simple` 全文检索作为唯一的中文检索策�
 
 ## 可选事务型 Outbox
 
-PostgreSQL Outbox 暂缓实施，直到出现明确的通知或同步消费者。启用后，退款通知与派生索引同步应复用同一套设计，不得分别建设两套机制。
+PostgreSQL Outbox 是可选能力，当前具体的内部消费者为 `notification_deliveries`。仅在 `OUTBOX_ENABLED=true` 时处理内部通知记录，不宣称已接入短信、邮件、Webhook 或 MQ。退款通知与未来的派生索引同步应复用同一套设计，不得分别建设两套机制。
 
 - 业务状态变更与 Outbox 事件必须在同一个本地事务中提交。
 - 复用现有 Java 进程进行有界定时轮询，不增加消息队列或其他生产常驻服务。
 - 投递必须幂等，并提供重试、对账和保留期清理机制。
-- Outbox 是可选里程碑，不属于初始 2C2G 生产基线。
-
+- 处理器默认关闭，只在存在真实消费者时启用，不纳入初始 2C2G 生产基线。
 ## 暂缓项
 
 Nginx、Langfuse Cloud、GitHub Actions、腾讯云 TCR 和云端部署均不纳入初始骨架里程碑。
