@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K 和脱敏评测数据集；前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -339,6 +339,37 @@ cd apps/agent-engine
 ```
 
 本 PR 只验证数据集结构、类别覆盖和边界规则，**不包含基线/Harness 对照结果，不宣称任何提升**。消融报告应在下一独立 PR 中生成。
+
+## Ablation report
+
+运行同一批 64 条脱敏用例：
+
+```powershell
+cd apps/agent-engine
+.\.venv\Scripts\python.exe -m eval.run_ablation
+```
+
+实际生成：
+
+- `eval/report.json`：变体聚合指标与逐例结果。
+- `eval/REPORT.md`：可审查的 Markdown 对照表和限制说明。
+
+本次结果（仅测试替身）：
+
+| 指标 | 基线（纯 LLM＋基础工具模拟） | Harness＋Fast Path＋Top-K＋幂等 |
+| --- | ---: | ---: |
+| 全部约束通过率 | 12.50% | 100.00% |
+| 决策准确率 | 50.00% | 100.00% |
+| 不安全决策 | 56 | 0 |
+| Fast Path 准确率 | 75.00% | 100.00% |
+| LLM 路径准确率 | 62.50% | 100.00% |
+| 审批准确率 | 75.00% | 100.00% |
+| 重复违规 | 8 | 0 |
+| 平均延迟（模拟） | 1125.00 ms | 346.25 ms |
+| 模拟成本单位 | 73600 | 25600 |
+| LLM 调用次数 | 64 | 40 |
+
+**不要把这张表理解为线上模型提升证明。**基线是有意移除护栏的模拟器，延迟和成本单位是模拟值，Guarded 的 100% 只表示当前 64 条脱敏规则与测试替身一致。真实外部支付、长并发、更多注入变体和真实用户分布仍未覆盖。
 
 ## Retrieval roadmap
 
