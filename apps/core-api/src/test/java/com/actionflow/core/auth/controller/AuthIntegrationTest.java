@@ -140,7 +140,10 @@ class AuthIntegrationTest {
     void tamperedAndExpiredTokensShouldReturnUnauthorized() {
         LoginResponse login = loginSuccessfully("viewer", "viewer-password");
         String token = login.accessToken();
-        String tampered = token.substring(0, token.length() - 1) + (token.endsWith("a") ? "b" : "a");
+        // 修改签名首字符，确保签名字节真的变化；末字符可能只改变 Base64URL 填充位。
+        int signatureStart = token.lastIndexOf('.') + 1;
+        char replacement = token.charAt(signatureStart) == 'a' ? 'b' : 'a';
+        String tampered = token.substring(0, signatureStart) + replacement + token.substring(signatureStart + 1);
         Instant now = Instant.now();
         String expired = createToken("viewer", List.of("VIEWER"), now.minusSeconds(120), now.minusSeconds(60));
 
