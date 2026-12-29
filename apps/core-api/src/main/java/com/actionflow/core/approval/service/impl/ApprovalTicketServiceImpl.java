@@ -8,6 +8,7 @@ import com.actionflow.core.approval.exception.ApprovalTicketNotFoundException;
 import com.actionflow.core.approval.exception.UnsupportedApprovalStatusException;
 import com.actionflow.core.approval.mapper.ApprovalTicketMapper;
 import com.actionflow.core.approval.service.ApprovalTicketService;
+import com.actionflow.core.outbox.service.OutboxService;
 import com.actionflow.core.refund.entity.RefundRecord;
 import com.actionflow.core.refund.mapper.RefundRecordMapper;
 import com.actionflow.core.user.entity.SysUser;
@@ -27,15 +28,18 @@ public class ApprovalTicketServiceImpl implements ApprovalTicketService {
             Set.of("PENDING", "APPROVED", "REJECTED", "MODIFIED", "CANCELLED");
 
     private final ApprovalTicketMapper approvalTicketMapper;
+    private final OutboxService outboxService;
     private final RefundRecordMapper refundRecordMapper;
     private final SysUserMapper sysUserMapper;
 
     public ApprovalTicketServiceImpl(
             ApprovalTicketMapper approvalTicketMapper,
+            OutboxService outboxService,
             RefundRecordMapper refundRecordMapper,
             SysUserMapper sysUserMapper
     ) {
         this.approvalTicketMapper = approvalTicketMapper;
+        this.outboxService = outboxService;
         this.refundRecordMapper = refundRecordMapper;
         this.sysUserMapper = sysUserMapper;
     }
@@ -79,6 +83,9 @@ public class ApprovalTicketServiceImpl implements ApprovalTicketService {
             String refundStatus = approved ? "APPROVED" : "REJECTED";
             refundUpdated = refundRecordMapper.updateDecisionByPending(
                     refund.getId(), refundStatus, "HUMAN");
+            refund.setStatus(refundStatus);
+            refund.setDecisionSource("HUMAN");
+            outboxService.recordRefundStatus(refund);
         }
         int ticketUpdated = approvalTicketMapper.decidePending(
                 ticket.getId(), ticketStatus, request.decision(),

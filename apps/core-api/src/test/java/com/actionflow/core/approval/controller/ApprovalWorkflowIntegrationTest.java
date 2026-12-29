@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** 人工审批状态机与并发集成测试。 */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"jwt.secret=0123456789abcdef0123456789abcdef0123456789abcdef", "jwt.issuer=actionflow-core-api-test"})
-@Sql(scripts = {"classpath:order-schema.sql", "classpath:refund-schema.sql", "classpath:auth-schema.sql", "classpath:approval-schema.sql"})
+@Sql(scripts = {"classpath:order-schema.sql", "classpath:refund-schema.sql", "classpath:auth-schema.sql", "classpath:approval-schema.sql", "classpath:outbox-schema.sql"})
 class ApprovalWorkflowIntegrationTest {
 
     @Container

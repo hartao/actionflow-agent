@@ -38,3 +38,8 @@ refund:
   policy:
     delivery-window-days: ${REFUND_DELIVERY_WINDOW_DAYS:7}
     auto-approval-limit: ${REFUND_AUTO_APPROVAL_LIMIT:500.00}
+outbox:
+  enabled: ${OUTBOX_ENABLED:false}
+  poll-delay-ms: ${OUTBOX_POLL_DELAY_MS:10000}
+  batch-size: ${OUTBOX_BATCH_SIZE:5}
+  retry-delay-seconds: ${OUTBOX_RETRY_DELAY_SECONDS:30}

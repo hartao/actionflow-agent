@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；`core-api` 已增加可选退款 Outbox。前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -370,6 +370,27 @@ cd apps/agent-engine
 | LLM 调用次数 | 64 | 40 |
 
 **不要把这张表理解为线上模型提升证明。**基线是有意移除护栏的模拟器，延迟和成本单位是模拟值，Guarded 的 100% 只表示当前 64 条脱敏规则与测试替身一致。真实外部支付、长并发、更多注入变体和真实用户分布仍未覆盖。
+
+## Refund outbox（可选）
+
+`outbox_events` 与退款状态变更在同一事务中写入，`notification_deliveries` 记录内部投递结果。这里实现的是**内部通知记录投递**，不是短信、邮件、Webhook 或 MQ 接入。
+
+- `dedupe_key`：同一退款单同一状态只产生一个事件。
+- `FOR UPDATE SKIP LOCKED`：小批量领取，避免并发处理器重复处理。
+- `event_id` 唯一约束：重复执行、重试或并发投递不会重复写通知。
+- 失败记录 attempts、last_error 和 next_attempt_at，达到时间后重试。
+- 默认 `OUTBOX_ENABLED=false`，显式启用才启动 Java 定时任务，不增加常驻生产负担。
+
+本地启用示例：
+
+```powershell
+$env:OUTBOX_ENABLED="true"
+$env:OUTBOX_POLL_DELAY_MS="10000"
+$env:OUTBOX_BATCH_SIZE="5"
+$env:OUTBOX_RETRY_DELAY_SECONDS="30"
+```
+
+已有库执行 `sql/migrations/20261229_add_refund_outbox.sql`。本实现不宣称外部通知的端到端 exactly-once；如果未来接入 Webhook/MQ，仍需单独处理外部去重、签名、重试和对账。
 
 ## Retrieval roadmap
 
