@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；`core-api` 已增加可选退款 Outbox。前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；`core-api` 已增加可选退款 Outbox 和统一 Agent 查询网关。前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -400,6 +400,32 @@ $env:OUTBOX_RETRY_DELAY_SECONDS="30"
 - Python 3.11：`uv sync --dev`、pytest、`eval.run_ablation` 和报告可复现检查。
 
 CI 不需要 OpenAI Key、公司 Maven 仓库、生产数据库或 2C2G 服务器构建。2C2G 仍只拉取镜像部署。
+
+## Agent gateway（后端 API）
+
+Java 新增统一的 Agent 查询入口，前端或调用方只需访问 Java，不直接访问 Python：
+
+```text
+调用方 → Java core-api → Python agent-engine
+```
+
+### 查询
+
+```powershell
+$body = @{ query = "七天无理由退货"; threadId = "demo-thread-1"; topK = 3 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/agent/query -Headers $headers -ContentType "application/json" -Body $body
+```
+
+支持 `OK`、`REVIEW_REQUIRED` 和 `BLOCKED`，并要求 `ADMIN/APPROVER/VIEWER` 任一角色。Python 地址通过 `AGENT_ENGINE_BASE_URL` 配置，连接/读取超时通过 `AGENT_ENGINE_CONNECT_TIMEOUT_MS` 和 `AGENT_ENGINE_READ_TIMEOUT_MS` 配置。
+
+### 恢复 interrupt
+
+```powershell
+$resume = @{ action = "RETRY"; query = "七天无理由退货" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/agent/threads/demo-thread-1/resume -Headers $headers -ContentType "application/json" -Body $resume
+```
+
+也可以使用 `{"action":"STOP"}` 结束暂停。Python 检查点不存在返回 404，Python 不可用返回 503 `AGENT_ENGINE_UNAVAILABLE`。本 PR 只有后端 API，没有前端页面或 SSE。
 
 ## Retrieval roadmap
 

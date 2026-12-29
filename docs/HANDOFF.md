@@ -1,54 +1,56 @@
 # Session Handoff
 
-- **更新时间**: 2026-12-29 22:35
-- **当前目标**: 将 Java 21、Python 3.11、uv、消融报告可复现检查接入 GitHub Actions，保证测试不依赖本地或生产密钥，不在 2C2G 上构建。
-- **来源锚点**: 当前分支 `chore/github-actions-ci`；基点/远程 main `ceca261bba170e061f98be1a9fe703869501c06f`；开发目录 `D:\ActionFlow-Agent`。
+- **更新时间**: 2026-12-29 23:05
+- **当前目标**: 用 Java 网关统一承接 Agent 查询与 interrupt 恢复，形成“调用方→Java→Python”的后端入口，不增加前端页面或 SSE。
+- **来源锚点**: 当前分支 `feat/core-api-agent-gateway`；基点/远程 main `bfb340e6593935bb3437185455d20f33e0718ce3`；开发目录 `D:\ActionFlow-Agent`。
 
 ## 1. 当前精确状态（Verified State）
 
 - **文件/Git 状态**:
-  - 当前分支由 AI 从包含 Outbox PR #20 的最新 main 创建；所有修改尚未提交、尚未推送。
-  - 新增 `.github/workflows/ci.yml`，更新 README、`docs/ARCHITECTURE.md` 和本交接文件。
-  - 未修改 Java、Python、数据库或生产部署代码。
-- **CI 工作流**:
-  - 触发条件：main 分支 push 和 PR；`contents: read` 权限；按 workflow/ref 并发取消旧运行。
-  - `core-api`：ubuntu-latest、Java 21、actions/setup-java、Maven Wrapper `./mvnw --no-transfer-progress clean test`，缓存依赖路径 `apps/core-api/pom.xml`。
-  - `agent-engine`：ubuntu-latest、Python 3.11、uv 0.14.0、`uv sync --dev`、`uv run pytest -q`，缓存依赖路径 `apps/agent-engine/pyproject.toml`。
-  - Python 额外执行 `uv run python -m eval.run_ablation`，随后 `git diff --exit-code` 检查 `report.json` 与 `REPORT.md` 是否可复现。
-  - GitHub 的 Docker 可运行 Java Testcontainers；Python 测试不依赖真实 OpenAI、公司 Maven、生产数据库或生产凭据。
-  - `docs/ARCHITECTURE.md` 已更新：GitHub Actions 用于测试，不属于部署；Nginx/Langfuse/TCR/云部署仍暂缓。
-- **本地验证结果**:
-  - `.\mvnw.cmd --no-transfer-progress clean test`：61 passed、0 failed、0 skipped。
-  - `.\.venv\Scripts\python.exe -m pytest -q`：77 passed、0 failed、0 skipped。
-  - `python -m eval.run_ablation` 前后 SHA256 一致，report_reproducible=True；hash=9D1E4EFE546A88DDAF23713586BCB2B18202C96D4DEF12511F0CC454E1770752。
-  - 使用 PyYAML 解析 `.github/workflows/ci.yml`，jobs=core-api,agent-engine。
-  - GitHub Actions 尚未实际运行；需 PR 创建后观察首次运行，不能提前声称 CI 通过。
+  - 当前分支由 AI 从包含 CI PR #21 的最新 main 创建；所有修改尚未提交、尚未推送。
+  - 新增 `agent/config`、`agent/controller`、`agent/dto/request`、`agent/dto/response`、`agent/service`、`agent/service/impl`、`agent/exception` 和 `AgentGatewayIntegrationTest`。
+  - `SecurityConfig` 为 `/api/agent/**` 增加 ADMIN/APPROVER/VIEWER 只读访问规则。
+  - `application.yml` 增加 agent.engine.base-url、connect/read timeout；GlobalExceptionHandler 增加 AgentGatewayException 映射。
+  - 更新 README 和本交接文件；未修改 Python 业务逻辑或数据库结构。
+- **接口与边界**:
+  - `POST /api/agent/query`：Java 将 query/threadId/topK 转发到 Python 同名接口。
+  - `POST /api/agent/threads/{threadId}/resume`：Java 转发 RETRY/STOP；RETRY 缺 query 时 Java 返回 400 INVALID_RESUME_QUERY。
+  - 正常返回 AgentQueryResponse：status、threadId、answer、source、confidence、reasonCode、chunks、resumeRequired。
+  - Python 检查点不存在返回 404；Python 网络不可用返回 503 AGENT_ENGINE_UNAVAILABLE；Python 错误 code 仅提取可公开部分，非 JSON 内部错误不外泄。
+  - `RestClient.Builder` 使用 baseUrl 和 SimpleClientHttpRequestFactory 超时配置，不使用 WebFlux，不新增中间件。
+  - 本 PR 只有后端 API，没有浏览器页面、SSE 或退款写工具。
+- **已验证结果**:
+  - `.\mvnw.cmd --no-transfer-progress clean test`：69 passed、0 failed、0 skipped。
+  - 新增网关测试 8 个：正常查询、低置信度与恢复、注入、检查点不存在、Python 不可用、服务端错误、非法恢复、匿名 401。
+  - 真实 Java＋Python 联调：七天政策查询返回 OK/VECTOR 和只读政策解释；refund 返回 REVIEW_REQUIRED/resumeRequired=true；RETRY 后 OK/resumeRequired=false；注入返回 BLOCKED。
+  - Java 和 FastAPI 已停止，8080/8000 无监听；PostgreSQL/Redis 保持运行。
 - **明确未做**:
-  - 未接入部署、镜像构建、TCR、Nginx、Langfuse Cloud 或云服务器；2C2G 仍只拉取镜像。
+  - 无前端页面、SSE 流式响应、WebSocket、部署或外部通知渠道。
 
 ## 2. 关键决策与原因（Decisions & Why）
 
-- **Java/Python 独立任务**: 依赖、运行目录和失败定位清晰，避免在一个大脚本里混合两套环境。
-- **显式缓存依赖路径**: 根目录没有 pom.xml/pyproject.toml，必须从子目录读取，避免 setup-java/setup-python 缓存初始化失败。
-- **无密钥测试**: Java 使用 Testcontainers，Python 使用假网关和离线规则，CI 不读取真实 OpenAI 或生产凭据。
-- **报告可复现检查**: 防止消融报告由手工修改而非生成器生成，避免结果与数据集不一致。
-- **本地验证与 CI 状态分离**: 当前只证明本地命令通过，GitHub 首次运行结果必须等待 PR。
+- **统一 Java 入口**: 调用方只接触 Java，保留现有 JWT/RBAC、错误格式和业务边界，前端无需知道 Python 地址。
+- **Builder 注入与 Mock**: 使用 RestClient.Builder 便于 MockRestServiceServer 验证调用，不引入 WebFlux 或额外客户端框架。
+- **小垂直切片**: 查询与 resume 是同一个只读用户流程，不把 SSE/前端/部署混入本 PR。
+- **错误脱敏**: Python 业务 code 可透传，连接细节和非 JSON 内部错误不返回调用方。
 
 ## 3. 已排除的死胡同（Dead Ends - 切勿重试）
 
-- ❌ 缓存路径指向仓库根目录 —— 已显式改为子模块依赖文件。
-- ❌ 在 2C2G 服务器执行 Maven/uv 构建 —— 测试全部放 GitHub，服务器仍只拉镜像。
-- ❌ 依赖真实 OpenAI/公司仓库才能过 CI —— Java 使用容器，Python 使用假适配器和离线数据。
-- ❌ 未观察 GitHub 首次运行就声称 CI 通过 —— 当前明确记录为待 PR 触发。
+- ❌ 将 RestClient 实例交给 MockRestServiceServer.bindTo —— 应绑定 RestClient.Builder，已按 Spring 用法修正。
+- ❌ 用 withSuccess 模拟 Python 错误 —— 默认 HTTP 200，已改 withStatus 并验证错误映射。
+- ❌ 让前端直接访问 Python —— 当前统一从 Java 进入，保持权限和受控工具边界。
+- ❌ 在网关 PR 混入 SSE 或页面 —— 本 PR 仅后端查询与恢复。
 
 ## 4. 精确锚点与下一步（Next Immediate Steps）
 
 - **核心相关文件**:
-  - `.github/workflows/ci.yml`
-  - `README.md`（CI 任务和触发方式）
-  - `docs/ARCHITECTURE.md`（CI 与部署边界）
+  - `apps/core-api/src/main/java/com/actionflow/core/agent/controller/AgentGatewayController.java`
+  - `apps/core-api/src/main/java/com/actionflow/core/agent/service/impl/AgentGatewayServiceImpl.java`
+  - `apps/core-api/src/main/java/com/actionflow/core/agent/config/AgentGatewayConfig.java`
+  - `apps/core-api/src/test/java/com/actionflow/core/agent/controller/AgentGatewayIntegrationTest.java`
+  - `apps/core-api/src/main/resources/application.yml`
 - **下一步动作（按顺序）**:
-  1. 用户检查最终 `git status`、完整 Diff 和暂存内容，确认无 `.env`、`.venv`、Token、构建产物或真实凭据。
-  2. 用户提交，建议 `chore(ci): 接入 Java 与 Python 测试`，再推送并创建 PR。
-  3. 创建 PR 后观察 GitHub Actions 两个任务，记录首次运行结果；若有失败按日志修复，不把本地通过等同于 CI 通过。
-  4. 后续再进行前端 SSE/HITL 展示迭代，保持小 PR 和相同测试纪律。
+  1. 用户检查最终 `git status`、完整 Diff 和暂存内容，确认无 `.env`、Token、构建产物或真实凭据。
+  2. 用户提交，建议 `feat(core-api): 新增统一 Agent 查询网关`，再推送并创建 PR。
+  3. PR 记录 69 passed 和真实 Java→Python 正常/恢复/注入证据；用户自审并合并。
+  4. 下一步进入 `feat/web-sse-hitl`：先实现 SSE 只读输出，再实现最小 Web/HITL 页面，仍保持小 PR。

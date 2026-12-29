@@ -4,6 +4,7 @@ import com.actionflow.core.approval.exception.ApprovalStateConflictException;
 import com.actionflow.core.approval.exception.ApprovalTicketNotFoundException;
 import com.actionflow.core.approval.exception.UnsupportedApprovalStatusException;
 import com.actionflow.core.approval.exception.UnsupportedReviewReasonException;
+import com.actionflow.core.agent.exception.AgentGatewayException;
 import com.actionflow.core.common.web.dto.ApiError;
 import com.actionflow.core.order.exception.OrderNotFoundException;
 import com.actionflow.core.refund.exception.IdempotencyConflictException;
@@ -89,6 +90,11 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleUnsupportedReviewReason() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("UNSUPPORTED_REVIEW_REASON", "Unsupported review reason code"));
+    }
+    @ExceptionHandler(AgentGatewayException.class)
+    ResponseEntity<ApiError> handleAgentGateway(AgentGatewayException exception) {
+        return ResponseEntity.status(exception.getStatus())
+                .body(new ApiError(exception.getCode(), "Agent engine request failed"));
     }
     @ExceptionHandler(DataAccessException.class)
     ResponseEntity<ApiError> handleDataAccess(DataAccessException exception) {
