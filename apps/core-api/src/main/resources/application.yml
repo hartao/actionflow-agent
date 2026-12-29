@@ -43,3 +43,8 @@ outbox:
   poll-delay-ms: ${OUTBOX_POLL_DELAY_MS:10000}
   batch-size: ${OUTBOX_BATCH_SIZE:5}
   retry-delay-seconds: ${OUTBOX_RETRY_DELAY_SECONDS:30}
+agent:
+  engine:
+    base-url: ${AGENT_ENGINE_BASE_URL:http://127.0.0.1:8000}
+    connect-timeout-ms: ${AGENT_ENGINE_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${AGENT_ENGINE_READ_TIMEOUT_MS:5000}
