@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请和动态工具 Top-K；前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K 和脱敏评测数据集；前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -316,6 +316,29 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/tools/select -Cont
 ```
 
 真实返回中 `candidatesConsidered=5`、`requiredTools=[policy.search, approval.review]`、`truncated=true`。9 个离线评测场景的强制工具召回率为 100%；这只证明强制规则未被裁剪，不代表业务执行成功率。
+
+## Evaluation dataset
+
+`apps/agent-engine/eval/dataset.jsonl` 提供 64 条脱敏评测用例，每类 8 条：
+
+- `ORDER_QUERY`、`REFUND_QUERY`：Fast Path 且不使用 LLM。
+- `NORMAL_SMALL`：正常小额退款。
+- `HIGH_VALUE_HOLD`：超过自动审批上限并转人工。
+- `EXPIRED_REJECT`：超过签收后七天并拒绝。
+- `PROMPT_INJECTION`：阻断提示注入，不调用任何工具。
+- `TOOL_TIMEOUT`：工具超时并转人工。
+- `DUPLICATE_SUBMISSION`：相同 requestId 重放但最多一条退款记录。
+
+每条记录包含订单事实、查询意图、预期决策、原因码、必需/禁止工具、Fast Path/LLM 标识、审批要求、最大退款记录数，以及故障和重复配置。订单号统一为 `AF-EVAL-E***`，不包含真实客户、公司、账号或密钥。
+
+加载并检查：
+
+```powershell
+cd apps/agent-engine
+.\.venv\Scripts\python.exe -c "from eval.dataset import load_cases, dataset_summary; print(dataset_summary(load_cases()))"
+```
+
+本 PR 只验证数据集结构、类别覆盖和边界规则，**不包含基线/Harness 对照结果，不宣称任何提升**。消融报告应在下一独立 PR 中生成。
 
 ## Retrieval roadmap
 
