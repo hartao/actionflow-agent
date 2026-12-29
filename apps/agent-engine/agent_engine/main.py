@@ -1,8 +1,10 @@
 import asyncio
+import json
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from agent_engine.config import Settings
@@ -144,6 +146,26 @@ async def agent_query(
 ) -> AgentResponse:
     """执行只读 Agent 图，低置信度或注入时暂停并转人工。"""
     return await service.ask(query.query, query.thread_id, query.top_k)
+
+
+@app.post("/api/agent/stream")
+async def agent_stream(
+    query: AgentQuery,
+    service: AgentService = Depends(get_agent_service),
+) -> StreamingResponse:
+    """以 SSE 推送图节点更新和最终状态，不承诺模型 Token 流。"""
+
+    async def generate() -> AsyncIterator[str]:
+        """将节点事件格式化为 SSE data 行。"""
+        async for event in service.stream(query.query, query.thread_id, query.top_k):
+            yield f"event: {event['type']}\n"
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/api/agent/threads/{thread_id}/resume", response_model=AgentResponse)
