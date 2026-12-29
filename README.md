@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；`core-api` 已增加可选退款 Outbox 和统一 Agent 查询网关。前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；`core-api` 已增加可选退款 Outbox、统一 Agent 查询网关和只读节点级 SSE。前端实现仍留在后续里程碑。
 
 ## Local prerequisites
 
@@ -425,7 +425,17 @@ $resume = @{ action = "RETRY"; query = "七天无理由退货" } | ConvertTo-Jso
 Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/agent/threads/demo-thread-1/resume -Headers $headers -ContentType "application/json" -Body $resume
 ```
 
-也可以使用 `{"action":"STOP"}` 结束暂停。Python 检查点不存在返回 404，Python 不可用返回 503 `AGENT_ENGINE_UNAVAILABLE`。本 PR 只有后端 API，没有前端页面或 SSE。
+也可以使用 `{"action":"STOP"}` 结束暂停。Python 检查点不存在返回 404，Python 不可用返回 503 `AGENT_ENGINE_UNAVAILABLE`。
+
+### 节点级 SSE
+
+`POST /api/agent/stream` 使用相同请求体和角色权限，通过 Java 转发 Python 的 LangGraph 节点更新。这里流式输出的是**节点进度**，不是模型逐 Token 输出：
+
+- `node`：当前完成的节点及公开状态字段。
+- `done`：与普通查询相同的最终 `AgentQueryResponse`，低置信度暂停时仍包含 `resumeRequired=true`。
+- `error`：上游不可用或流中断时的脱敏错误；此时 HTTP 已开始，错误码为 `AGENT_STREAM_UNAVAILABLE`，不能把它当成成功的 `done`。
+
+网关链路不会向浏览器暴露 LangGraph `Interrupt` 对象，Python 地址和上游异常也不会透传。该端点仍是只读查询，恢复操作继续使用 `/api/agent/threads/{threadId}/resume`。
 
 ## Retrieval roadmap
 

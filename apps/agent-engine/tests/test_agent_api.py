@@ -85,3 +85,25 @@ def test_missing_checkpoint_returns_404():
     app.dependency_overrides.clear()
     assert response.status_code == 404
     assert response.json()["code"] == "AGENT_CHECKPOINT_NOT_FOUND"
+
+def test_agent_stream_endpoint_returns_sse():
+    """SSE 端点输出 node/done 事件行。"""
+
+    class FakeStreamService:
+        """提供固定节点和完成事件。"""
+
+        async def stream(self, query, thread_id=None, top_k=None):
+            """返回一个节点事件和一个完成事件。"""
+            yield {"type": "node", "node": "retrieve", "data": {"status": "OK"}}
+            yield {"type": "done", "data": {"status": "OK"}}
+
+    app.dependency_overrides[get_agent_service] = lambda: FakeStreamService()
+    with TestClient(app) as client:
+        with client.stream("POST", "/api/agent/stream", json={"query": "七天无理由退货", "threadId": "thread-sse"}) as response:
+            body = "".join(response.iter_text())
+    app.dependency_overrides.clear()
+    assert response.status_code == 200
+    assert "event: node" in body
+    assert "event: done" in body
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"

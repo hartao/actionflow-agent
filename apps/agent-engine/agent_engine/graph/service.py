@@ -1,7 +1,8 @@
-import httpx
+from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
@@ -52,7 +53,7 @@ def build_agent_graph(
             "source": result.source,
             "confidence": result.confidence,
             "reason_code": result.reason_code,
-            "chunks": [chunk.model_dump() for chunk in result.chunks],
+            "chunks": [chunk.model_dump(by_alias=True) for chunk in result.chunks],
         }
         if result.status != "OK":
             values["answer"] = "政策检索置信度不足，已暂停并转人工复核。"
@@ -128,6 +129,29 @@ class AgentService:
         config = self._config(thread_id)
         await self._graph.ainvoke({"query": query, "top_k": top_k}, config=config)
         return await self._response(thread_id)
+
+    async def stream(
+        self,
+        query: str,
+        thread_id: str | None = None,
+        top_k: int | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """以节点更新和最终 done 事件流式输出只读图状态。"""
+        thread_id = thread_id or str(uuid4())
+        config = self._config(thread_id)
+        async for update in self._graph.astream(
+            {"query": query, "top_k": top_k},
+            config=config,
+            stream_mode="updates",
+        ):
+            node = next(iter(update))
+            # interrupt 的 value 是 LangGraph 内部对象，不能直接 JSON 序列化；
+            # 暂停原因和 resumeRequired 已由最终 done 事件统一表达。
+            if node == "__interrupt__":
+                continue
+            yield {"type": "node", "node": node, "data": update[node]}
+        response = await self._response(thread_id)
+        yield {"type": "done", "data": response.model_dump(by_alias=True)}
 
     async def resume(self, thread_id: str, action: str, query: str | None = None) -> AgentResponse:
         """使用 Command(resume) 从同一 threadId 的 interrupt 恢复。"""
