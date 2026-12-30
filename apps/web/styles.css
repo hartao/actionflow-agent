@@ -84,3 +84,21 @@ button:hover { background: #12489f; }
   .topbar { padding: 16px; }
   .safety-tag { display: none; }
 }
+.workspace-nav { display: flex; gap: 8px; margin-bottom: 20px; }
+.nav-button { margin: 0; color: #445166; background: #e6edf5; }
+.nav-button.active { color: white; background: #175cd3; }
+.inline-form { display: flex; align-items: end; gap: 12px; }
+.inline-form .grow { flex: 1; }
+.inline-form button { margin-bottom: 0; white-space: nowrap; }
+.detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0 28px; }
+.detail-grid div { padding: 14px; border-radius: 10px; background: #f7f9fc; }
+.detail-grid dt { color: #5d6b7c; font-size: 13px; }
+.detail-grid dd { margin: 6px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.table-wrapper { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 12px 10px; border-bottom: 1px solid #e1e8f0; text-align: left; vertical-align: top; }
+th { color: #5d6b7c; background: #f7f9fc; white-space: nowrap; }
+@media (max-width: 600px) {
+  .inline-form { display: grid; }
+  .detail-grid { grid-template-columns: 1fr; }
+}
