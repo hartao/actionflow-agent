@@ -25,6 +25,7 @@ async function publicError(response) {
   if (response.status === 401) return new Error("登录已失效，请退出后重新登录。");
   if (response.status === 403) return new Error("当前角色没有执行此操作的权限。");
   if (code === "INVALID_CREDENTIALS") return new Error("用户名或密码错误。");
+  if (code === "ORDER_NOT_FOUND") return new Error("未找到订单，请检查订单号。");
   if (code === "AGENT_CHECKPOINT_NOT_FOUND") return new Error("找不到可恢复的会话，请重新提问。");
   if (response.status === 400) return new Error("请求内容不符合要求，请检查后重试。");
   return new Error("服务暂时不可用，请稍后重试。");
@@ -196,6 +197,86 @@ async function resume(action) {
   }
 }
 
+/** 在工作台页签之间切换，避免多个表单同时展示。 */
+function switchWorkspaceView(view) {
+  byId("agent-view").hidden = view !== "agent";
+  byId("orders-view").hidden = view !== "orders";
+  document.querySelectorAll(".nav-button").forEach((button) => {
+    button.classList.toggle("active", button.dataset.view === view);
+  });
+}
+
+/** 将后端 ISO 时间转换为本地中文时间，空值不作为有效时间展示。 */
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false });
+}
+
+/** 渲染退款记录，所有后端文本都通过 textContent 写入表格。 */
+function renderRefunds(data) {
+  const list = byId("refund-list");
+  list.replaceChildren();
+  if (!data.refunds || data.refunds.length === 0) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 6;
+    cell.textContent = "暂无退款记录";
+    row.append(cell);
+    list.append(row);
+    return;
+  }
+  for (const refund of data.refunds) {
+    const row = document.createElement("tr");
+    const values = [
+      refund.refundNo,
+      `${refund.amount} ${data.currency}`,
+      refund.status,
+      refund.reason,
+      refund.decisionSource || "—",
+      formatDateTime(refund.updatedAt),
+    ];
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value ?? "—";
+      row.append(cell);
+    }
+    list.append(row);
+  }
+}
+
+/** Fast Path：先查订单，再查退款进度；两个请求都只访问 Java GET API。 */
+async function queryOrder() {
+  const orderNo = byId("order-no").value.trim();
+  if (!orderNo) return;
+  byId("order-query-button").disabled = true;
+  byId("order-query-message").textContent = "正在查询…";
+  byId("order-result").hidden = true;
+  try {
+    const order = await requestJson(`/api/orders/${encodeURIComponent(orderNo)}`, { method: "GET" });
+    const refundData = await requestJson(`/api/orders/${encodeURIComponent(orderNo)}/refunds`, { method: "GET" });
+    byId("order-number").textContent = order.orderNo;
+    byId("order-item").textContent = order.itemSummary;
+    byId("order-amount").textContent = `${order.totalAmount} ${order.currency}`;
+    byId("ordered-at").textContent = formatDateTime(order.orderedAt);
+    byId("order-status").textContent = order.status;
+    renderRefunds(refundData);
+    byId("order-result").hidden = false;
+    byId("order-query-message").textContent = "";
+  } catch (error) {
+    byId("order-query-message").textContent = error.message || "订单查询失败，请稍后重试。";
+  } finally {
+    byId("order-query-button").disabled = false;
+  }
+}
+
+document.querySelectorAll(".nav-button").forEach((button) => {
+  button.addEventListener("click", () => switchWorkspaceView(button.dataset.view));
+});
+byId("order-query-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await queryOrder();
+});
 /** 登录成功后切换工作区；令牌只赋给内存变量，不写 localStorage/Cookie。 */
 byId("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -210,6 +291,7 @@ byId("login-form").addEventListener("submit", async (event) => {
     byId("current-user").textContent = `${login.displayName}（${login.roles.join("、")}）`;
     byId("login-panel").hidden = true;
     byId("workspace").hidden = false;
+    switchWorkspaceView("agent");
     byId("password").value = "";
     byId("query").focus();
   } catch (error) {
@@ -237,6 +319,9 @@ byId("logout-button").addEventListener("click", () => {
   byId("answer").textContent = "";
   byId("query").value = "";
   byId("review-query").value = "";
+  byId("order-no").value = "";
+  byId("order-result").hidden = true;
+  byId("refund-list").replaceChildren();
   byId("login-panel").hidden = false;
   byId("login-message").textContent = "已退出，内存中的令牌和旧会话内容已清除。";
 });
