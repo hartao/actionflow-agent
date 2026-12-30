@@ -85,6 +85,10 @@ class TraceQueryIntegrationTest {
         assertThat(response.getBody()).doesNotContain("outbox-secret", "secret-recipient", "secret-content", "payload");
         assertThat(response.getBody()).contains("z".repeat(300));
         assertThat(response.getBody()).doesNotContain("z".repeat(301));
+
+        ResponseEntity<String> latest = get("/api/traces/outbox?limit=1", "ADMIN");
+        assertThat(latest.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(latest.getBody()).contains("RF-1");
     }
 
     @Test

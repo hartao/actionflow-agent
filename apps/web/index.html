@@ -44,6 +44,7 @@
         <button class="nav-button" data-view="orders" type="button">订单与退款</button>
         <button id="approval-nav-button" class="nav-button" data-view="approvals" type="button" hidden>审批工作台</button>
         <button id="refund-nav-button" class="nav-button" data-view="refund" type="button" hidden>受控退款</button>
+        <button id="trace-nav-button" class="nav-button" data-view="trace" type="button" hidden>审计追踪</button>
       </nav>
 
       <div id="agent-view">
@@ -176,8 +177,56 @@
             <div><dt>traceId</dt><dd id="guarded-refund-trace"></dd></div>
             <div><dt>toolCallId</dt><dd id="guarded-refund-call"></dd></div>
           </dl>
-          <button id="refund-open-approval" type="button" hidden>查看待审批工单</button>
+          <div class="button-row">
+            <button id="refund-open-approval" type="button" hidden>查看待审批工单</button>
+            <button id="refund-open-trace" class="button-secondary" type="button">查看追踪</button>
+          </div>
         </section>
+      </section>
+
+      <section id="trace-view" class="card" hidden>
+        <p class="eyebrow">只读排障 · 最小数据披露</p>
+        <h1>审计与投递追踪</h1>
+        <p class="muted">只展示工具状态、耗时和事件进度，不展示请求/响应 payload、通知收件人或正文。</p>
+
+        <form id="trace-query-form" class="inline-form">
+          <div class="grow">
+            <label for="trace-id">工具审计 traceId</label>
+            <input id="trace-id" maxlength="128" required placeholder="从受控退款结果复制 traceId">
+          </div>
+          <button id="trace-query-button" type="submit">查询工具调用</button>
+        </form>
+        <p id="trace-query-message" class="message" role="status"></p>
+        <div class="table-wrapper">
+          <table>
+            <thead><tr><th>工具</th><th>状态</th><th>耗时(ms)</th><th>toolCallId</th><th>错误</th><th>时间</th></tr></thead>
+            <tbody id="tool-call-list"></tbody>
+          </table>
+        </div>
+
+        <hr>
+        <form id="outbox-query-form" class="inline-form">
+          <div class="grow">
+            <label for="outbox-aggregate-id">退款单号（可选）</label>
+            <input id="outbox-aggregate-id" maxlength="64" placeholder="留空查询最近 Outbox">
+          </div>
+          <button id="outbox-query-button" type="submit">查询 Outbox</button>
+        </form>
+        <p id="outbox-query-message" class="message" role="status"></p>
+        <h2>Outbox 事件</h2>
+        <div class="table-wrapper">
+          <table>
+            <thead><tr><th>业务编号</th><th>事件</th><th>状态</th><th>尝试</th><th>创建时间</th><th>投递时间</th><th>错误</th></tr></thead>
+            <tbody id="outbox-event-list"></tbody>
+          </table>
+        </div>
+        <h2>内部通知记录</h2>
+        <div class="table-wrapper">
+          <table>
+            <thead><tr><th>eventId</th><th>渠道</th><th>标题</th><th>创建时间</th></tr></thead>
+            <tbody id="notification-list"></tbody>
+          </table>
+        </div>
       </section>
     </section>
   </main>

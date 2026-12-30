@@ -30,7 +30,7 @@ public interface TraceQueryMapper {
                    status, attempts, next_attempt_at, created_at, delivered_at,
                    left(last_error, 300) AS last_error
             FROM outbox_events
-            WHERE (#{aggregateId} IS NULL OR aggregate_id = #{aggregateId})
+            WHERE (#{aggregateId,jdbcType=VARCHAR} IS NULL OR aggregate_id = #{aggregateId,jdbcType=VARCHAR})
             ORDER BY id DESC
             LIMIT #{limit}
             """)
@@ -41,7 +41,7 @@ public interface TraceQueryMapper {
             WITH selected_events AS (
                 SELECT id
                 FROM outbox_events
-                WHERE (#{aggregateId} IS NULL OR aggregate_id = #{aggregateId})
+                WHERE (#{aggregateId,jdbcType=VARCHAR} IS NULL OR aggregate_id = #{aggregateId,jdbcType=VARCHAR})
                 ORDER BY id DESC
                 LIMIT #{limit}
             )
