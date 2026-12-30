@@ -43,6 +43,7 @@
         <button class="nav-button active" data-view="agent" type="button">政策咨询</button>
         <button class="nav-button" data-view="orders" type="button">订单与退款</button>
         <button id="approval-nav-button" class="nav-button" data-view="approvals" type="button" hidden>审批工作台</button>
+        <button id="refund-nav-button" class="nav-button" data-view="refund" type="button" hidden>受控退款</button>
       </nav>
 
       <div id="agent-view">
@@ -141,6 +142,42 @@
         </form>
         <p id="approval-message" class="message" role="status"></p>
         <div id="approval-list" class="ticket-list" aria-live="polite"></div>
+      </section>
+
+      <section id="refund-view" class="card" hidden>
+        <p class="eyebrow">Agent Harness · ID-Only</p>
+        <h1>受控退款申请</h1>
+        <p class="muted">只提交业务编号与原因枚举。可退金额、期限和资格由 Java 查 PostgreSQL 后确定；REVIEW_REQUIRED 不等于退款成功。</p>
+        <form id="guarded-refund-form">
+          <label for="refund-order-no">订单号</label>
+          <input id="refund-order-no" maxlength="64" required placeholder="AF-DEMO-10001">
+          <label for="refund-reason-code">退款原因</label>
+          <select id="refund-reason-code">
+            <option value="SEVEN_DAY_NO_REASON">七天无理由退货</option>
+          </select>
+          <label for="refund-policy-query">政策检索问题</label>
+          <textarea id="refund-policy-query" rows="3" maxlength="1000" required>七天无理由退货</textarea>
+          <label for="refund-request-id">幂等 requestId（自动生成）</label>
+          <input id="refund-request-id" readonly>
+          <p class="muted">相同订单与原因复用 requestId；重复提交是幂等回放，不会重复创建退款。</p>
+          <button id="guarded-refund-button" type="submit">提交受控退款</button>
+        </form>
+        <p id="guarded-refund-message" class="message" role="alert"></p>
+
+        <section id="guarded-refund-result" class="answer-panel" hidden aria-live="polite">
+          <div class="section-heading"><h2>处理结果</h2><span id="guarded-refund-status" class="status-badge"></span></div>
+          <dl class="detail-grid">
+            <div><dt>决策</dt><dd id="guarded-refund-decision"></dd></div>
+            <div><dt>政策原因码</dt><dd id="guarded-refund-reason"></dd></div>
+            <div><dt>退款单号</dt><dd id="guarded-refund-no"></dd></div>
+            <div><dt>Java 计算金额</dt><dd id="guarded-refund-amount"></dd></div>
+            <div><dt>审批单号</dt><dd id="guarded-refund-ticket"></dd></div>
+            <div><dt>工具尝试次数</dt><dd id="guarded-refund-attempts"></dd></div>
+            <div><dt>traceId</dt><dd id="guarded-refund-trace"></dd></div>
+            <div><dt>toolCallId</dt><dd id="guarded-refund-call"></dd></div>
+          </dl>
+          <button id="refund-open-approval" type="button" hidden>查看待审批工单</button>
+        </section>
       </section>
     </section>
   </main>

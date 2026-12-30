@@ -2,6 +2,8 @@ package com.actionflow.core.agent.service.impl;
 
 import com.actionflow.core.agent.dto.request.AgentQueryRequest;
 import com.actionflow.core.agent.dto.request.AgentResumeRequest;
+import com.actionflow.core.agent.dto.request.GuardedRefundRequest;
+import com.actionflow.core.agent.dto.response.GuardedRefundResponse;
 import com.actionflow.core.agent.dto.response.AgentQueryResponse;
 import com.actionflow.core.agent.exception.AgentGatewayException;
 import com.actionflow.core.agent.service.AgentGatewayService;
@@ -13,7 +15,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** 使用 RestClient 转发只读 Agent 查询并统一错误响应。 */
+/** 使用 RestClient 转发 Agent 查询与受控退款，并统一脱敏错误响应。 */
 @Service
 public class AgentGatewayServiceImpl implements AgentGatewayService {
 
@@ -27,7 +29,7 @@ public class AgentGatewayServiceImpl implements AgentGatewayService {
 
     @Override
     public AgentQueryResponse query(AgentQueryRequest request) {
-        return post("/api/agent/query", request);
+        return post("/api/agent/query", request, AgentQueryResponse.class);
     }
 
     @Override
@@ -36,17 +38,23 @@ public class AgentGatewayServiceImpl implements AgentGatewayService {
                 && (request.query() == null || request.query().isBlank())) {
             throw new AgentGatewayException(HttpStatus.BAD_REQUEST, "INVALID_RESUME_QUERY");
         }
-        return post("/api/agent/threads/" + threadId + "/resume", request);
+        return post("/api/agent/threads/" + threadId + "/resume", request, AgentQueryResponse.class);
     }
 
-    /** 调用 Python 只读接口并将网络/HTTP 异常映射为网关异常。 */
-    private AgentQueryResponse post(String path, Object request) {
+    @Override
+    public GuardedRefundResponse applyGuardedRefund(GuardedRefundRequest request) {
+        return post("/api/guarded-refunds/apply", request, GuardedRefundResponse.class);
+    }
+
+    /** 调用 Python 受控接口并将网络/HTTP 异常映射为网关异常。 */
+    private <T> T post(String path, Object request, Class<T> responseType) {
+
         try {
             return agentEngineRestClientBuilder.build().post()
                     .uri(path)
                     .body(request)
                     .retrieve()
-                    .body(AgentQueryResponse.class);
+                    .body(responseType);
         } catch (RestClientResponseException exception) {
             throw mapResponseError(exception);
         } catch (ResourceAccessException exception) {

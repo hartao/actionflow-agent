@@ -445,9 +445,9 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/agent/threads/demo
 http://localhost:8080/
 ```
 
-页面支持登录、只读政策问题、节点进度、最终答案和政策片段，以及低置信度时使用同一 `threadId` 执行 RETRY/STOP。“订单与退款”页签通过 `GET /api/orders/{orderNo}` 和 `GET /api/orders/{orderNo}/refunds` 提供 Fast Path 确定性查询，不调用 Python。ADMIN/APPROVER 可在“审批工作台”按状态查询真实工单，并填写理由执行 APPROVE/REJECT；审批人由 Java Authentication 决定。`fetch + ReadableStream` 用于 POST SSE，不能把只支持 GET 的 `EventSource` 直接套到该端点。
+页面支持登录、只读政策问题、节点进度、最终答案和政策片段，以及低置信度时使用同一 `threadId` 执行 RETRY/STOP。“订单与退款”页签通过 `GET /api/orders/{orderNo}` 和 `GET /api/orders/{orderNo}/refunds` 提供 Fast Path 确定性查询，不调用 Python。ADMIN/APPROVER 可在“审批工作台”按状态查询真实工单，并填写理由执行 APPROVE/REJECT；审批人由 Java Authentication 决定。“受控退款”页签通过 Java `/api/agent/guarded-refunds/apply` 调用 Python Harness，只提交 query/orderNo/reasonCode/requestId/topK，VIEWER 对该端点为 403，包含 amount 的未知字段请求为 400。`fetch + ReadableStream` 用于 POST SSE，不能把只支持 GET 的 `EventSource` 直接套到该端点。
 
-静态资源允许匿名读取，但 `/api/agent/**` 仍要求 JWT 和角色权限。访问令牌只保存在 JavaScript 内存变量中，不写 `localStorage` 或 Cookie；退出登录会中止活动流并清除旧会话内容。页面不包含退款申请或退款执行按钮；受控退款和审计能力继续按独立 PR 接入。
+静态资源允许匿名读取，但 `/api/agent/**` 仍要求 JWT 和角色权限。访问令牌只保存在 JavaScript 内存变量中，不写 `localStorage` 或 Cookie；退出登录会中止活动流并清除旧会话内容。受控退款页签只覆盖申请与人工降级，不提供退款执行或审批自动通过能力；审计能力继续按独立 PR 接入。
 
 ## Retrieval roadmap
 

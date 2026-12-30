@@ -14,6 +14,8 @@ let activeController = null;
 let receivedDone = false;
 let currentRoles = [];
 const approvalReasonInputs = new Map();
+let refundDraftKey = "";
+let refundRequestId = "";
 
 /** 将后端状态码转换为中文提示，不向用户展示上游内部异常。 */
 async function publicError(response) {
@@ -203,10 +205,11 @@ async function resume(action) {
 
 /** 在工作台页签之间切换，避免多个表单同时展示。 */
 function switchWorkspaceView(view) {
-  if (view === "approvals" && !currentRoles.some((role) => ["ADMIN", "APPROVER"].includes(role))) view = "agent";
+  if (["approvals", "refund"].includes(view) && !currentRoles.some((role) => ["ADMIN", "APPROVER"].includes(role))) view = "agent";
   byId("agent-view").hidden = view !== "agent";
   byId("orders-view").hidden = view !== "orders";
   byId("approvals-view").hidden = view !== "approvals";
+  byId("refund-view").hidden = view !== "refund";
   document.querySelectorAll(".nav-button").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
   });
@@ -393,6 +396,71 @@ async function decideTicket(ticketNo, decision) {
   }
 }
 
+/** 相同订单与原因复用 requestId，网络失败后重试也不会主动换号。 */
+function updateRefundRequestId() {
+  const key = `${byId("refund-order-no").value.trim()}\n${byId("refund-reason-code").value}`;
+  if (key !== refundDraftKey) {
+    refundDraftKey = key;
+    refundRequestId = crypto.randomUUID();
+  }
+  byId("refund-request-id").value = refundRequestId;
+}
+
+/** 只展示 Java/Harness 真实返回，不把 REVIEW_REQUIRED 或 FAILED 伪装成退款成功。 */
+function renderGuardedRefund(data) {
+  byId("guarded-refund-result").hidden = false;
+  byId("guarded-refund-status").textContent = data.status;
+  byId("guarded-refund-decision").textContent = data.decision;
+  byId("guarded-refund-reason").textContent = data.reasonCode;
+  byId("guarded-refund-no").textContent = data.refund?.refundNo || "—";
+  byId("guarded-refund-amount").textContent = data.refund?.amount == null ? "由 Java 裁决，未返回金额" : `${data.refund.amount} CNY`;
+  byId("guarded-refund-ticket").textContent = data.approvalTicketNo || "—";
+  byId("guarded-refund-attempts").textContent = data.attempts;
+  byId("guarded-refund-trace").textContent = data.traceId;
+  byId("guarded-refund-call").textContent = data.toolCallId || "—";
+  byId("refund-open-approval").hidden = !data.approvalTicketNo;
+  byId("guarded-refund-message").textContent = data.status === "REVIEW_REQUIRED"
+    ? "已进入人工复核，未自动执行退款。"
+    : data.status === "SUCCEEDED" ? "Java 已返回确定性处理结果。" : "本次申请未自动执行退款。";
+}
+
+/** 提交 ID-Only 请求，不构造 amount、eligible 或 refundableAmount 等模型结论字段。 */
+async function submitGuardedRefund() {
+  updateRefundRequestId();
+  const request = {
+    query: byId("refund-policy-query").value.trim(),
+    orderNo: byId("refund-order-no").value.trim(),
+    reasonCode: byId("refund-reason-code").value,
+    requestId: refundRequestId,
+    topK: 3,
+  };
+  byId("guarded-refund-button").disabled = true;
+  byId("guarded-refund-result").hidden = true;
+  byId("guarded-refund-message").textContent = "正在进行政策检索与 Harness 校验…";
+  try {
+    const result = await requestJson("/api/agent/guarded-refunds/apply", {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+    renderGuardedRefund(result);
+  } catch (error) {
+    byId("guarded-refund-message").textContent = error.message || "受控退款申请失败，请保留 requestId 后重试。";
+  } finally {
+    byId("guarded-refund-button").disabled = false;
+  }
+}
+
+byId("guarded-refund-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await submitGuardedRefund();
+});
+byId("refund-order-no").addEventListener("input", updateRefundRequestId);
+byId("refund-reason-code").addEventListener("change", updateRefundRequestId);
+byId("refund-open-approval").addEventListener("click", () => {
+  byId("approval-status-filter").value = "PENDING";
+  switchWorkspaceView("approvals");
+  loadApprovals();
+});
 byId("approval-filter-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   await loadApprovals();
@@ -402,6 +470,7 @@ document.querySelectorAll(".nav-button").forEach((button) => {
   button.addEventListener("click", () => {
     switchWorkspaceView(button.dataset.view);
     if (button.dataset.view === "approvals") loadApprovals();
+    if (button.dataset.view === "refund") updateRefundRequestId();
   });
 });
 byId("order-query-form").addEventListener("submit", async (event) => {
@@ -425,6 +494,7 @@ byId("login-form").addEventListener("submit", async (event) => {
     byId("workspace").hidden = false;
     switchWorkspaceView("agent");
     byId("approval-nav-button").hidden = !currentRoles.some((role) => ["ADMIN", "APPROVER"].includes(role));
+    byId("refund-nav-button").hidden = byId("approval-nav-button").hidden;
     byId("password").value = "";
     byId("query").focus();
   } catch (error) {
@@ -458,6 +528,12 @@ byId("logout-button").addEventListener("click", () => {
   byId("refund-list").replaceChildren();
   byId("approval-list").replaceChildren();
   byId("approval-message").textContent = "";
+  byId("guarded-refund-result").hidden = true;
+  byId("guarded-refund-message").textContent = "";
+  byId("refund-order-no").value = "";
+  byId("refund-request-id").value = "";
+  refundDraftKey = "";
+  refundRequestId = "";
   byId("login-panel").hidden = false;
   byId("login-message").textContent = "已退出，内存中的令牌和旧会话内容已清除。";
 });
