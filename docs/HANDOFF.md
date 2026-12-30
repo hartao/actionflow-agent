@@ -1,34 +1,33 @@
 # Session Handoff
 
-- **更新时间**: 2026-12-30 21:24
-- **当前目标**: 分小 PR 完成统一售后工作台；当前完成受控退款 Java 网关和页面，用户已授权逐阶段提交合并。
-- **来源锚点**: 当前分支 `feat/web-guarded-refund`；基点 `6338170`（审批 PR #27）；开发目录 `D:\ActionFlow-Agent`。
+- **更新时间**: 2026-12-30 21:49
+- **当前目标**: 为最终审计追踪页面提供真实、有界、脱敏的 Java 只读查询；当前后端 PR 待提交，随后独立接 Web。
+- **来源锚点**: 当前分支 `feat/core-api-trace-query`；基点 `046944a`（受控退款 PR #28）；开发目录 `D:\ActionFlow-Agent`。
 
 ## 1. 当前精确状态（Verified State）
-- **已合并**: Fast Path PR #26 `97c8ecf`；审批工作台 PR #27 `6338170`。
-- **Java 网关**: 新增 GuardedRefundRequest/Response、Service 方法和 `/api/agent/guarded-refunds/apply`；泛型复用 RestClient 脱敏错误映射。POST 仅 ADMIN/APPROVER，VIEWER 403，amount 未知字段 400。
-- **页面**: 新增受控退款页签，输入 query/orderNo/reasonCode/requestId/topK，不提供金额或资格输入。requestId 按订单+原因复用；展示真实退款、审批单、traceId、toolCallId、attempts，REVIEW_REQUIRED 明确不是成功。
-- **边界**: Python 只经 Harness 调 Java `/api/refunds`；Java 确定性计算资格和金额；refund.apply 不自动重试；失败创建人工复核；审批仍由人类决定。
-- **真实浏览器验证**: 默认上限下 AF-DEMO-10001 返回 ELIGIBLE/199 CNY，同 requestId 重放 refundNo 不变且对应退款记录只有一条；低置信度返回 REVIEW_REQUIRED/refund=null 并出现通用复核工单。
-- **完整审批链路**: 临时将本次 Java 启动上限改为 100，新增本地演示订单 AF-DEMO-10002（未改 init.sql），199 元返回 AMOUNT_LIMIT_EXCEEDED/PENDING_APPROVAL；审批页显示关联订单/退款，人工通过后为 APPROVED/HUMAN。
-- **自动化验证**: 网关定向 11 项通过；Java clean package 77 passed、0 failed、0 skipped；Python 81 passed；node --check 和 git diff --check 通过。
-- **环境**: 临时上限只存在已停止的 Java 进程，没有修改 `.env` 或仓库配置；联调后 Java/Python 已停止，PostgreSQL/Redis 保持运行。本地新增订单与退款仅用于开发验证。
+- **已合并**: PR #26 Fast Path、#27 审批、#28 受控退款；最新基点 `046944a`。
+- **新增 trace 模块**: controller、dto/response、mapper、service、impl、exception 分层；不把排障查询塞入 Outbox 投递 Service。
+- **接口**: `GET /api/traces/tool-calls` 必须精确 traceId；`GET /api/traces/outbox` 可按 aggregateId 过滤或查最近记录；limit 默认 20，只能 1～50。
+- **权限**: `/api/traces/**` 仅 ADMIN/APPROVER；VIEWER 403，匿名 401。非法查询返回 400 `INVALID_TRACE_QUERY`。
+- **脱敏**: 不读取/返回 request_payload、response_payload、Outbox payload、通知 recipient/content；error_message/last_error 在 SQL 中 left(...,300)；通知只返回 eventId/channel/title/createdAt。
+- **测试**: 新增 trace-schema.sql 和 TraceQueryIntegrationTest 3 项，覆盖精确过滤、limit、权限、错误截断和敏感字段不泄露；定向通过。
+- **全量验证**: `clean package` 为 80 passed、0 failed、0 skipped，Jar 构建成功；README 已补接口文档。
+- **未做**: 尚未新增 Web 追踪页，不改变 audit/outbox 表结构，不提供投递重试或写操作。
 
 ## 2. 关键决策与原因（Decisions & Why）
-- **独立 PR**: 本轮只接受控退款，不混审计查询或部署。
-- **ID-Only**: 浏览器、Java DTO、Pydantic 和 Java 退款接口均不接受模型金额；最终裁决只能在 Java。
-- **幂等 UX**: 相同订单+原因复用 requestId，网络失败后不主动换号；重复提交用于回放而非新退款。
-- **失败关闭**: REVIEW_REQUIRED、FAILED、BLOCKED 不展示为成功，审批入口只用于人工后续处理。
+- **独立读模型**: trace 只读查询与 Outbox 写/投递职责分离，避免跨业务模块堆 SQL。
+- **有界查询**: 非法 limit 明确 400，不静默夹取；通知 CTE 只查同一批事件，防止带出其他记录。
+- **最小披露**: 页面排障不需要 payload、收件人或正文，因此 DTO 根本没有这些字段。
+- **小 PR**: 本 PR 只提供后端 API，Web 追踪页另开分支。
 
 ## 3. 已排除的死胡同（Dead Ends - 切勿重试）
-- ❌ 让浏览器直接调用 Python guarded-refunds —— 必须经 Java 统一鉴权与脱敏错误。
-- ❌ 让 `/api/agent/**` 的 VIEWER 规则覆盖写端点 —— 已在前面增加更具体的 ADMIN/APPROVER POST 规则。
-- ❌ 用已成功退款的订单继续测大额挂起 —— 额度已占用会 NO_REFUNDABLE_AMOUNT，需独立测试订单。
-- ❌ 把 ELIGIBLE/APPROVED 宣称为银行到账 —— 当前只表示内部确定性处理状态，没有外部支付执行。
+- ❌ 原样返回 JSONB payload/通知正文 —— 可能包含业务或个人信息，本 PR 明确排除。
+- ❌ 无 traceId 查询全部 audit_tool_calls —— 必须精确 traceId 并限制条数。
+- ❌ 将测试 created_at 作为字符串传 TIMESTAMPTZ —— PostgreSQL 拒绝，已改 OffsetDateTime 后通过。
 
 ## 4. 精确锚点与下一步（Next Immediate Steps）
-- **核心文件**: Java agent dto/request/response、AgentGatewayController/Service/Impl、SecurityConfig、AgentGatewayIntegrationTest；Web `updateRefundRequestId/submitGuardedRefund/renderGuardedRefund`。
+- **核心文件**: `apps/core-api/src/main/java/com/actionflow/core/trace/`；`TraceQueryIntegrationTest`；`trace-schema.sql`；SecurityConfig；GlobalExceptionHandler。
 - **下一步**:
-  1. 提交 `feat(agent): 新增受控退款网关与工作台`，推送建 PR，CI 通过后按用户授权合并。
-  2. 从最新 main 建 `feat/core-api-trace-query`：为 audit_tool_calls、outbox_events、notification_deliveries 增加 ADMIN/APPROVER 只读查询，限制条数并避免敏感 payload 外泄。
-  3. 独立 `feat/web-trace` 接入真实追踪页面；完成后再评估部署，不把部署混入页面 PR。
+  1. 提交 `feat(core-api): 新增工具审计与 Outbox 只读查询`，推送建 PR，CI 通过后按用户授权合并。
+  2. 从最新 main 建 `feat/web-trace`：接入 traceId 审计查询、退款单号 Outbox 查询和内部通知列表，所有文本继续 textContent。
+  3. 页面验收后评估部署与最终操作手册，不把部署混入追踪 PR。

@@ -10,6 +10,7 @@ import com.actionflow.core.order.exception.OrderNotFoundException;
 import com.actionflow.core.refund.exception.IdempotencyConflictException;
 import com.actionflow.core.refund.exception.IdempotencyInProgressException;
 import com.actionflow.core.refund.exception.UnsupportedRefundReasonException;
+import com.actionflow.core.trace.exception.InvalidTraceQueryException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -95,6 +96,11 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleAgentGateway(AgentGatewayException exception) {
         return ResponseEntity.status(exception.getStatus())
                 .body(new ApiError(exception.getCode(), "Agent engine request failed"));
+    }
+    @ExceptionHandler(InvalidTraceQueryException.class)
+    ResponseEntity<ApiError> handleInvalidTraceQuery() {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("INVALID_TRACE_QUERY", "traceId is required and limit must be between 1 and 50"));
     }
     @ExceptionHandler(DataAccessException.class)
     ResponseEntity<ApiError> handleDataAccess(DataAccessException exception) {
