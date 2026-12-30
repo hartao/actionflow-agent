@@ -30,9 +30,9 @@ class WebPageIntegrationTest {
         ResponseEntity<String> script = restTemplate.getForEntity("/app.js", String.class);
 
         assertThat(page.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(page.getBody()).contains("ActionFlow 售后 Agent", "统一 Java 网关", "订单与退款");
+        assertThat(page.getBody()).contains("ActionFlow 售后 Agent", "统一 Java 网关", "订单与退款", "审批工作台");
         assertThat(script.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(script.getBody()).contains("consumeSse", "/api/agent/stream", "/api/orders/");
+        assertThat(script.getBody()).contains("consumeSse", "/api/agent/stream", "/api/orders/", "/api/approval-tickets");
     }
 
     @Test
