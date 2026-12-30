@@ -2,7 +2,9 @@ package com.actionflow.core.agent.controller;
 
 import com.actionflow.core.agent.dto.request.AgentQueryRequest;
 import com.actionflow.core.agent.dto.request.AgentResumeRequest;
+import com.actionflow.core.agent.dto.request.GuardedRefundRequest;
 import com.actionflow.core.agent.dto.response.AgentQueryResponse;
+import com.actionflow.core.agent.dto.response.GuardedRefundResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +27,7 @@ import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -154,6 +157,54 @@ class AgentGatewayIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
+    @Test
+    void shouldForwardGuardedRefundWithoutTrustingClientAmount() {
+        server.expect(requestTo("http://127.0.0.1:8000/api/guarded-refunds/apply"))
+                .andRespond(withSuccess("""
+                        {"status":"REVIEW_REQUIRED","decision":"REVIEW_REQUIRED","reasonCode":"ABOVE_AUTO_LIMIT",
+                        "refund":{"refundNo":"RF-TEST","amount":900.00},"approvalTicketNo":"AT-TEST",
+                        "traceId":"trace-test","toolCallId":"call-test","attempts":1}
+                        """, MediaType.APPLICATION_JSON));
+
+        ResponseEntity<GuardedRefundResponse> response = restTemplate.exchange(
+                "/api/agent/guarded-refunds/apply", HttpMethod.POST,
+                new HttpEntity<>(new GuardedRefundRequest(
+                        "七天无理由退货", "AF-DEMO-10001", "SEVEN_DAY_NO_REASON", "request-test-1", 3),
+                        authorizedHeaders("APPROVER")), GuardedRefundResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(response.getBody().approvalTicketNo()).isEqualTo("AT-TEST");
+        assertThat(response.getBody().traceId()).isEqualTo("trace-test");
+        assertThat(response.getBody().attempts()).isEqualTo(1);
+    }
+
+    @Test
+    void viewerShouldNotInvokeGuardedRefund() {
+        ResponseEntity<String> response = postForError(
+                "/api/agent/guarded-refunds/apply",
+                new GuardedRefundRequest("七天无理由退货", "AF-DEMO-10001", "SEVEN_DAY_NO_REASON", "request-test-2", null),
+                "VIEWER");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).contains("ACCESS_DENIED");
+    }
+
+    @Test
+    void guardedRefundShouldRejectModelSuppliedAmount() {
+        Map<String, Object> request = Map.of(
+                "query", "七天无理由退货",
+                "orderNo", "AF-DEMO-10001",
+                "reasonCode", "SEVEN_DAY_NO_REASON",
+                "requestId", "request-test-3",
+                "amount", 0.01);
+
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                "/api/agent/guarded-refunds/apply", new HttpEntity<>(request, authorizedHeaders("ADMIN")), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
     private ResponseEntity<AgentQueryResponse> post(String path, Object request, String role) {
         return restTemplate.exchange(path, HttpMethod.POST, new HttpEntity<>(request, authorizedHeaders(role)), AgentQueryResponse.class);
     }
