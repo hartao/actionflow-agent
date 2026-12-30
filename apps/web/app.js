@@ -12,6 +12,8 @@ let accessToken = "";
 let currentThreadId = "";
 let activeController = null;
 let receivedDone = false;
+let currentRoles = [];
+const approvalReasonInputs = new Map();
 
 /** 将后端状态码转换为中文提示，不向用户展示上游内部异常。 */
 async function publicError(response) {
@@ -26,6 +28,8 @@ async function publicError(response) {
   if (response.status === 403) return new Error("当前角色没有执行此操作的权限。");
   if (code === "INVALID_CREDENTIALS") return new Error("用户名或密码错误。");
   if (code === "ORDER_NOT_FOUND") return new Error("未找到订单，请检查订单号。");
+  if (code === "APPROVAL_TICKET_NOT_FOUND") return new Error("审批工单不存在，请刷新列表。");
+  if (code === "APPROVAL_STATE_CONFLICT") return new Error("工单已被处理或状态冲突，请刷新列表。");
   if (code === "AGENT_CHECKPOINT_NOT_FOUND") return new Error("找不到可恢复的会话，请重新提问。");
   if (response.status === 400) return new Error("请求内容不符合要求，请检查后重试。");
   return new Error("服务暂时不可用，请稍后重试。");
@@ -199,8 +203,10 @@ async function resume(action) {
 
 /** 在工作台页签之间切换，避免多个表单同时展示。 */
 function switchWorkspaceView(view) {
+  if (view === "approvals" && !currentRoles.some((role) => ["ADMIN", "APPROVER"].includes(role))) view = "agent";
   byId("agent-view").hidden = view !== "agent";
   byId("orders-view").hidden = view !== "orders";
+  byId("approvals-view").hidden = view !== "approvals";
   document.querySelectorAll(".nav-button").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
   });
@@ -270,8 +276,133 @@ async function queryOrder() {
   }
 }
 
+/** 按状态加载真实审批工单，前端不接受或提交审批人字段。 */
+async function loadApprovals(completionMessage = "") {
+  byId("approval-refresh-button").disabled = true;
+  byId("approval-message").textContent = "正在加载…";
+  try {
+    const status = byId("approval-status-filter").value;
+    const tickets = await requestJson(`/api/approval-tickets?status=${encodeURIComponent(status)}`, { method: "GET" });
+    renderApprovalTickets(tickets);
+    byId("approval-message").textContent = completionMessage || (tickets.length === 0 ? "当前状态下没有工单。" : "");
+  } catch (error) {
+    byId("approval-list").replaceChildren();
+    byId("approval-message").textContent = error.message || "工单加载失败。";
+  } finally {
+    byId("approval-refresh-button").disabled = false;
+  }
+}
+
+/** 给工单卡片添加一个只读字段。 */
+function appendTicketField(container, label, value) {
+  const item = document.createElement("div");
+  item.textContent = `${label}：${value ?? "—"}`;
+  container.append(item);
+}
+
+/** 使用 DOM API 渲染工单，JSON 复核上下文也仅作为文本展示。 */
+function renderApprovalTickets(tickets) {
+  const list = byId("approval-list");
+  list.replaceChildren();
+  approvalReasonInputs.clear();
+  for (const ticket of tickets) {
+    const card = document.createElement("article");
+    card.className = "ticket-card";
+    card.dataset.ticketNo = ticket.ticketNo;
+    const heading = document.createElement("div");
+    heading.className = "section-heading";
+    const title = document.createElement("h3");
+    title.textContent = ticket.ticketNo;
+    const badge = document.createElement("span");
+    badge.className = "status-badge";
+    badge.textContent = ticket.status;
+    heading.append(title, badge);
+    card.append(heading);
+
+    const meta = document.createElement("div");
+    meta.className = "ticket-meta";
+    appendTicketField(meta, "订单号", ticket.orderNo || "无关联订单");
+    appendTicketField(meta, "退款单号", ticket.refundNo || "无关联退款");
+    appendTicketField(meta, "金额", ticket.amount == null ? "—" : `${ticket.amount} CNY`);
+    appendTicketField(meta, "退款状态", ticket.refundStatus || "—");
+    appendTicketField(meta, "创建时间", formatDateTime(ticket.createdAt));
+    appendTicketField(meta, "审批人", ticket.approverUsername || "—");
+    appendTicketField(meta, "审批理由", ticket.decisionReason || "—");
+    card.append(meta);
+
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "查看复核上下文";
+    const payload = document.createElement("pre");
+    try {
+      const raw = ticket.proposedPayload;
+      payload.textContent = JSON.stringify(typeof raw === "string" ? JSON.parse(raw) : raw, null, 2);
+    } catch (_) {
+      payload.textContent = String(ticket.proposedPayload || "—");
+    }
+    details.append(summary, payload);
+    card.append(details);
+
+    if (ticket.status === "PENDING") {
+      const label = document.createElement("label");
+      label.textContent = "审批理由（必填）";
+      const reason = document.createElement("textarea");
+      reason.rows = 2;
+      reason.maxLength = 1000;
+      reason.placeholder = "例如：已核对订单与政策，确认处理";
+      approvalReasonInputs.set(ticket.ticketNo, reason);
+      const actions = document.createElement("div");
+      actions.className = "ticket-actions";
+      const approve = document.createElement("button");
+      approve.dataset.decision = "APPROVE";
+      approve.textContent = "通过";
+      approve.addEventListener("click", () => decideTicket(ticket.ticketNo, "APPROVE"));
+      const reject = document.createElement("button");
+      reject.className = "button-danger";
+      reject.dataset.decision = "REJECT";
+      reject.textContent = "拒绝";
+      reject.addEventListener("click", () => decideTicket(ticket.ticketNo, "REJECT"));
+      actions.append(approve, reject);
+      card.append(label, reason, actions);
+    }
+    list.append(card);
+  }
+}
+
+/** 将人工决定提交 Java 状态机，成功后刷新当前状态列表，避免展示过期工单。 */
+async function decideTicket(ticketNo, decision) {
+  const reason = approvalReasonInputs.get(ticketNo)?.value.trim();
+  if (!reason) {
+    byId("approval-message").textContent = "请先填写审批理由。";
+    return;
+  }
+  const actionText = decision === "APPROVE" ? "通过" : "拒绝";
+  if (!window.confirm(`确认${actionText}工单 ${ticketNo}？此操作会改变真实状态。`)) return;
+  document.querySelectorAll("[data-decision]").forEach((button) => { button.disabled = true; });
+  byId("approval-message").textContent = "正在提交审批…";
+  try {
+    const result = await requestJson(`/api/approval-tickets/${encodeURIComponent(ticketNo)}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision, decisionReason: reason }),
+    });
+    await loadApprovals(`审批完成：${result.status}，审批人：${result.approverUsername}`);
+  } catch (error) {
+    byId("approval-message").textContent = error.message || "审批提交失败。";
+  } finally {
+    document.querySelectorAll("[data-decision]").forEach((button) => { button.disabled = false; });
+  }
+}
+
+byId("approval-filter-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await loadApprovals();
+});
+byId("approval-status-filter").addEventListener("change", () => loadApprovals());
 document.querySelectorAll(".nav-button").forEach((button) => {
-  button.addEventListener("click", () => switchWorkspaceView(button.dataset.view));
+  button.addEventListener("click", () => {
+    switchWorkspaceView(button.dataset.view);
+    if (button.dataset.view === "approvals") loadApprovals();
+  });
 });
 byId("order-query-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -288,10 +419,12 @@ byId("login-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ username: byId("username").value.trim(), password: byId("password").value }),
     }, false);
     accessToken = login.accessToken;
+    currentRoles = login.roles;
     byId("current-user").textContent = `${login.displayName}（${login.roles.join("、")}）`;
     byId("login-panel").hidden = true;
     byId("workspace").hidden = false;
     switchWorkspaceView("agent");
+    byId("approval-nav-button").hidden = !currentRoles.some((role) => ["ADMIN", "APPROVER"].includes(role));
     byId("password").value = "";
     byId("query").focus();
   } catch (error) {
@@ -312,6 +445,7 @@ byId("logout-button").addEventListener("click", () => {
   if (activeController) activeController.abort();
   accessToken = "";
   currentThreadId = "";
+  currentRoles = [];
   byId("workspace").hidden = true;
   byId("conversation").hidden = true;
   byId("event-list").replaceChildren();
@@ -322,6 +456,8 @@ byId("logout-button").addEventListener("click", () => {
   byId("order-no").value = "";
   byId("order-result").hidden = true;
   byId("refund-list").replaceChildren();
+  byId("approval-list").replaceChildren();
+  byId("approval-message").textContent = "";
   byId("login-panel").hidden = false;
   byId("login-message").textContent = "已退出，内存中的令牌和旧会话内容已清除。";
 });
