@@ -1,0 +1,242 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const nodeNames = {
+  guard: "安全检查",
+  retrieve: "政策检索",
+  answer: "答案生成",
+  review: "人工复核",
+};
+
+let accessToken = "";
+let currentThreadId = "";
+let activeController = null;
+let receivedDone = false;
+
+/** 将后端状态码转换为中文提示，不向用户展示上游内部异常。 */
+async function publicError(response) {
+  let code = "";
+  try {
+    const body = await response.json();
+    code = typeof body.code === "string" ? body.code : "";
+  } catch (_) {
+    // 非 JSON 错误同样按公开状态码处理，避免把内部响应插入页面。
+  }
+  if (response.status === 401) return new Error("登录已失效，请退出后重新登录。");
+  if (response.status === 403) return new Error("当前角色没有执行此操作的权限。");
+  if (code === "INVALID_CREDENTIALS") return new Error("用户名或密码错误。");
+  if (code === "AGENT_CHECKPOINT_NOT_FOUND") return new Error("找不到可恢复的会话，请重新提问。");
+  if (response.status === 400) return new Error("请求内容不符合要求，请检查后重试。");
+  return new Error("服务暂时不可用，请稍后重试。");
+}
+
+/** 构造仅存在于内存中的 Bearer 请求头。 */
+function authorizedHeaders() {
+  return {
+    "Authorization": `Bearer ${accessToken}`,
+    "Content-Type": "application/json",
+  };
+}
+
+/** 调用普通 Java JSON API，并统一检查 HTTP 错误。 */
+async function requestJson(path, options, authenticated = true) {
+  const headers = authenticated ? authorizedHeaders() : { "Content-Type": "application/json" };
+  const response = await fetch(path, { ...options, headers });
+  if (!response.ok) throw await publicError(response);
+  return response.json();
+}
+
+/** 在事件列表中追加公开节点名称，不展示 LangGraph 内部对象。 */
+function appendEvent(text) {
+  const item = document.createElement("li");
+  item.textContent = text;
+  byId("event-list").append(item);
+}
+
+/** 使用 textContent 渲染政策片段，避免模型或检索文本形成 HTML 注入。 */
+function renderEvidence(chunks) {
+  const list = byId("evidence-list");
+  list.replaceChildren();
+  for (const chunk of chunks || []) {
+    const item = document.createElement("li");
+    const title = document.createElement("strong");
+    const content = document.createElement("div");
+    title.textContent = `${chunk.policyCode || "UNKNOWN"} v${chunk.policyVersion || "?"} · ${chunk.title || "政策片段"}`;
+    content.textContent = chunk.content || "";
+    item.append(title, content);
+    list.append(item);
+  }
+  byId("evidence-panel").hidden = list.children.length === 0;
+}
+
+/** 展示最终 done 响应，并决定是否需要人工恢复。 */
+function renderDone(data) {
+  receivedDone = true;
+  byId("status-badge").textContent = data.status || "UNKNOWN";
+  byId("answer").textContent = data.answer || "本次流程未返回答案。";
+  byId("answer-panel").hidden = false;
+  renderEvidence(data.chunks);
+  byId("review-panel").hidden = !data.resumeRequired;
+  byId("review-reason").textContent = data.resumeRequired
+    ? `状态：${data.status}；原因码：${data.reasonCode}。不会自动执行退款。`
+    : "";
+  appendEvent(data.resumeRequired ? "流程已暂停，等待人工选择" : "流程已完成");
+  setConversationBusy(false);
+}
+
+/** 处理一个 SSE 事件块；error 事件必须终止成功流程。 */
+function handleStreamEvent(eventName, payload) {
+  if (eventName === "node") {
+    appendEvent(`已完成：${nodeNames[payload.node] || payload.node || "未知节点"}`);
+    return;
+  }
+  if (eventName === "done") {
+    renderDone(payload.data);
+    return;
+  }
+  if (eventName === "error") {
+    throw new Error("Agent 流已中断，请稍后重试；本次没有成功完成。");
+  }
+}
+
+/** 逐块解析 fetch ReadableStream，兼容 TCP 拆包和 CRLF，不使用仅支持 GET 的 EventSource。 */
+async function consumeSse(response) {
+  if (!response.body) throw new Error("当前浏览器不支持流式响应。");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const drainBlocks = () => {
+    let boundary = buffer.match(/\r?\n\r?\n/);
+    while (boundary) {
+      const block = buffer.slice(0, boundary.index);
+      buffer = buffer.slice(boundary.index + boundary[0].length);
+      let eventName = "message";
+      const dataLines = [];
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith("event:")) eventName = line.slice(6).trim();
+        if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+      }
+      if (dataLines.length > 0) handleStreamEvent(eventName, JSON.parse(dataLines.join("\n")));
+      boundary = buffer.match(/\r?\n\r?\n/);
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    drainBlocks();
+    if (done) break;
+  }
+  if (!receivedDone) throw new Error("流已结束，但没有收到最终 done 状态。");
+}
+
+/** 控制流式期间的按钮，防止同一会话被并发重复提交。 */
+function setConversationBusy(busy) {
+  byId("send-button").disabled = busy;
+  byId("retry-button").disabled = busy;
+  byId("stop-button").disabled = busy;
+}
+
+/** 发起新的只读查询，并消费 Java 网关的节点级 SSE。 */
+async function startQuery(query) {
+  currentThreadId = crypto.randomUUID();
+  receivedDone = false;
+  activeController = new AbortController();
+  byId("conversation").hidden = false;
+  byId("event-list").replaceChildren();
+  byId("answer-panel").hidden = true;
+  byId("review-panel").hidden = true;
+  byId("stream-message").textContent = "";
+  byId("status-badge").textContent = "执行中";
+  byId("review-query").value = query;
+  setConversationBusy(true);
+
+  try {
+    const response = await fetch("/api/agent/stream", {
+      method: "POST",
+      headers: authorizedHeaders(),
+      body: JSON.stringify({ query, threadId: currentThreadId, topK: 3 }),
+      signal: activeController.signal,
+    });
+    if (!response.ok) throw await publicError(response);
+    await consumeSse(response);
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      byId("status-badge").textContent = "未完成";
+      byId("stream-message").textContent = error.message || "请求失败，请稍后重试。";
+    }
+  } finally {
+    setConversationBusy(false);
+    activeController = null;
+  }
+}
+
+/** 使用同一 threadId 发送 RETRY 或 STOP，不重新创建 LangGraph 会话。 */
+async function resume(action) {
+  const query = byId("review-query").value.trim();
+  if (action === "RETRY" && !query) {
+    byId("stream-message").textContent = "重试前请输入新的政策问题。";
+    return;
+  }
+  receivedDone = false;
+  setConversationBusy(true);
+  byId("stream-message").textContent = "";
+  try {
+    const data = await requestJson(`/api/agent/threads/${encodeURIComponent(currentThreadId)}/resume`, {
+      method: "POST",
+      body: JSON.stringify(action === "RETRY" ? { action, query } : { action }),
+    });
+    appendEvent(action === "RETRY" ? "人工选择重试" : "人工选择停止");
+    renderDone(data);
+  } catch (error) {
+    byId("stream-message").textContent = error.message || "恢复失败，请稍后重试。";
+  } finally {
+    setConversationBusy(false);
+  }
+}
+
+/** 登录成功后切换工作区；令牌只赋给内存变量，不写 localStorage/Cookie。 */
+byId("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  byId("login-button").disabled = true;
+  byId("login-message").textContent = "";
+  try {
+    const login = await requestJson("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username: byId("username").value.trim(), password: byId("password").value }),
+    }, false);
+    accessToken = login.accessToken;
+    byId("current-user").textContent = `${login.displayName}（${login.roles.join("、")}）`;
+    byId("login-panel").hidden = true;
+    byId("workspace").hidden = false;
+    byId("password").value = "";
+    byId("query").focus();
+  } catch (error) {
+    byId("login-message").textContent = error.message || "登录失败，请稍后重试。";
+  } finally {
+    byId("login-button").disabled = false;
+  }
+});
+
+byId("query-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const query = byId("query").value.trim();
+  if (query) await startQuery(query);
+});
+byId("retry-button").addEventListener("click", () => resume("RETRY"));
+byId("stop-button").addEventListener("click", () => resume("STOP"));
+byId("logout-button").addEventListener("click", () => {
+  if (activeController) activeController.abort();
+  accessToken = "";
+  currentThreadId = "";
+  byId("workspace").hidden = true;
+  byId("conversation").hidden = true;
+  byId("event-list").replaceChildren();
+  byId("evidence-list").replaceChildren();
+  byId("answer").textContent = "";
+  byId("query").value = "";
+  byId("review-query").value = "";
+  byId("login-panel").hidden = false;
+  byId("login-message").textContent = "已退出，内存中的令牌和旧会话内容已清除。";
+});

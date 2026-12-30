@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'">
+  <title>ActionFlow 售后 Agent</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <strong>ActionFlow</strong>
+      <span>售后政策助手</span>
+    </div>
+    <span class="safety-tag">只读演示 · 人工兜底</span>
+  </header>
+
+  <main>
+    <section id="login-panel" class="card login-card" aria-labelledby="login-title">
+      <p class="eyebrow">统一 Java 网关</p>
+      <h1 id="login-title">登录后开始咨询</h1>
+      <p class="muted">页面只访问 core-api，不直接连接 Python；登录令牌仅保存在当前页面内存中。</p>
+      <form id="login-form">
+        <label for="username">用户名</label>
+        <input id="username" name="username" autocomplete="username" required>
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button id="login-button" type="submit">登录</button>
+      </form>
+      <p id="login-message" class="message" role="status"></p>
+    </section>
+
+    <section id="workspace" class="workspace" hidden>
+      <div class="session-bar">
+        <span>当前用户：<strong id="current-user"></strong></span>
+        <button id="logout-button" class="button-secondary" type="button">退出登录</button>
+      </div>
+
+      <section class="card">
+        <p class="eyebrow">LangGraph 只读 Agent Path</p>
+        <h1>售后政策咨询</h1>
+        <p class="muted">例如“签收后七天可以退货吗”。订单状态等 Fast Path 尚未接入此页面。</p>
+        <form id="query-form">
+          <label for="query">你的问题</label>
+          <textarea id="query" rows="4" maxlength="1000" required placeholder="请输入售后政策问题"></textarea>
+          <button id="send-button" type="submit">发送问题</button>
+        </form>
+      </section>
+
+      <section id="conversation" class="card" hidden aria-live="polite">
+        <div class="section-heading">
+          <h2>执行进度</h2>
+          <span id="status-badge" class="status-badge">等待中</span>
+        </div>
+        <ol id="event-list" class="event-list"></ol>
+        <p id="stream-message" class="message" role="alert"></p>
+
+        <article id="answer-panel" class="answer-panel" hidden>
+          <h2>回答</h2>
+          <p id="answer"></p>
+          <div id="evidence-panel" hidden>
+            <h3>政策依据</h3>
+            <ul id="evidence-list"></ul>
+          </div>
+        </article>
+
+        <section id="review-panel" class="review-panel" hidden>
+          <h2>需要人工复核</h2>
+          <p id="review-reason" class="muted"></p>
+          <label for="review-query">补充或修改问题后重试</label>
+          <textarea id="review-query" rows="3" maxlength="1000"></textarea>
+          <div class="button-row">
+            <button id="retry-button" type="button">使用同一 threadId 重试</button>
+            <button id="stop-button" class="button-danger" type="button">停止本次流程</button>
+          </div>
+        </section>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
