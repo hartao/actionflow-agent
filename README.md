@@ -449,6 +449,14 @@ http://localhost:8080/
 
 静态资源允许匿名读取，但 `/api/agent/**` 仍要求 JWT 和角色权限。访问令牌只保存在 JavaScript 内存变量中，不写 `localStorage` 或 Cookie；退出登录会中止活动流并清除旧会话内容。受控退款页签只覆盖申请与人工降级，不提供退款执行或审批自动通过能力；审计能力继续按独立 PR 接入。
 
+## Trace query API（后端只读）
+
+ADMIN/APPROVER 可以查询排障所需的工具审计和 Outbox 数据：
+
+- `GET /api/traces/tool-calls?traceId=<traceId>&limit=20`：traceId 必填且精确匹配。
+- `GET /api/traces/outbox?aggregateId=<refundNo>&limit=20`：aggregateId 可选，为空时返回最近记录。
+
+`limit` 只能为 1～50，非法值返回 400 `INVALID_TRACE_QUERY`；VIEWER 为 403，匿名为 401。审计错误和 Outbox lastError 最多返回 300 字。响应不包含 request_payload、response_payload、Outbox payload、通知收件人或通知正文；内部通知只返回 eventId、channel、title 和 createdAt。
 ## Retrieval roadmap
 
 The production baseline is PostgreSQL + pgvector. Elasticsearch and Milvus will be added as optional local learning profiles for BM25, vector recall, RRF fusion and benchmark comparisons; they will not be deployed on the 2C2G production server.

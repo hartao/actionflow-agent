@@ -37,6 +37,7 @@ public class SecurityConfig {
                         // VIEWER 保持只读，退款申请只允许 ADMIN/APPROVER。
                         .requestMatchers(HttpMethod.POST, "/api/refunds").hasAnyRole("ADMIN", "APPROVER")
                         .requestMatchers("/api/approval-tickets/**").hasAnyRole("ADMIN", "APPROVER")
+                        .requestMatchers("/api/traces/**").hasAnyRole("ADMIN", "APPROVER")
                         // Harness 退款属于写操作，VIEWER 即使直接请求也必须 403。
                         .requestMatchers(HttpMethod.POST, "/api/agent/guarded-refunds/apply").hasAnyRole("ADMIN", "APPROVER")
                         .requestMatchers("/api/agent/**").hasAnyRole("ADMIN", "APPROVER", "VIEWER")
