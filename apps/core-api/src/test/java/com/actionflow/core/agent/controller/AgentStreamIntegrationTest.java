@@ -80,6 +80,7 @@ class AgentStreamIntegrationTest {
                 "/api/agent/stream", new HttpEntity<>(new AgentQueryRequest("七天无理由退货", "thread-sse", 3), authorizedHeaders()), String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getContentType().toString()).contains("text/event-stream", "UTF-8");
         assertThat(response.getBody()).contains("event:node");
         assertThat(response.getBody()).contains("event:done");
         assertThat(response.getBody()).contains("retrieve");

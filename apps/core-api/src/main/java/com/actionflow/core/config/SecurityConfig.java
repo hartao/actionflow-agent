@@ -31,6 +31,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(securityErrorHandler)
                         .accessDeniedHandler(securityErrorHandler))
                 .authorizeHttpRequests(requests -> requests
+                        // 静态页面可公开读取，但所有业务 API 仍按下面的规则鉴权。
+                        .requestMatchers("/", "/index.html", "/app.js", "/styles.css", "/favicon.svg").permitAll()
                         .requestMatchers("/health", "/api/auth/login").permitAll()
                         // VIEWER 保持只读，退款申请只允许 ADMIN/APPROVER。
                         .requestMatchers(HttpMethod.POST, "/api/refunds").hasAnyRole("ADMIN", "APPROVER")

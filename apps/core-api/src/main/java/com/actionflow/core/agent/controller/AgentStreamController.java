@@ -3,6 +3,8 @@ package com.actionflow.core.agent.controller;
 import com.actionflow.core.agent.dto.request.AgentQueryRequest;
 import com.actionflow.core.agent.service.AgentStreamService;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -20,7 +22,9 @@ class AgentStreamController {
 
     /** 将 Python 的节点事件和最终状态以 SSE 转发。 */
     @PostMapping("/api/agent/stream")
-    SseEmitter stream(@Valid @RequestBody AgentQueryRequest request) {
-        return agentStreamService.stream(request);
+    ResponseEntity<SseEmitter> stream(@Valid @RequestBody AgentQueryRequest request) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/event-stream;charset=UTF-8"))
+                .body(agentStreamService.stream(request));
     }
 }

@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；`core-api` 已增加可选退款 Outbox、统一 Agent 查询网关和只读节点级 SSE。前端实现仍留在后续里程碑。
+`core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；`core-api` 已增加可选退款 Outbox、统一 Agent 查询网关和只读节点级 SSE，并已增加最小中文 Web/HITL 页面。
 
 ## Local prerequisites
 
@@ -436,6 +436,18 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/agent/threads/demo
 - `error`：上游不可用或流中断时的脱敏错误；此时 HTTP 已开始，错误码为 `AGENT_STREAM_UNAVAILABLE`，不能把它当成成功的 `done`。
 
 网关链路不会向浏览器暴露 LangGraph `Interrupt` 对象，Python 地址和上游异常也不会透传。该端点仍是只读查询，恢复操作继续使用 `/api/agent/threads/{threadId}/resume`。
+
+### 最小 Web/HITL 页面
+
+`apps/web` 提供无前端框架、无 Node 构建依赖的中文静态页面。Maven 在 `generate-resources` 阶段将 `index.html`、`app.js`、`styles.css` 和 `favicon.svg` 复制到 Java 的 `static` 目录，因此启动 core-api 后访问：
+
+```text
+http://localhost:8080/
+```
+
+页面支持登录、只读政策问题、节点进度、最终答案和政策片段，以及低置信度时使用同一 `threadId` 执行 RETRY/STOP。`fetch + ReadableStream` 用于 POST SSE，不能把只支持 GET 的 `EventSource` 直接套到该端点。
+
+静态资源允许匿名读取，但 `/api/agent/**` 仍要求 JWT 和角色权限。访问令牌只保存在 JavaScript 内存变量中，不写 `localStorage` 或 Cookie；退出登录会中止活动流并清除旧会话内容。页面不包含审批决定、退款申请或退款执行按钮，订单/退款 Fast Path 也尚未接入该页面。
 
 ## Retrieval roadmap
 
