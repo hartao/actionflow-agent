@@ -16,6 +16,7 @@ let currentRoles = [];
 const approvalReasonInputs = new Map();
 let refundDraftKey = "";
 let refundRequestId = "";
+let lastGuardedRefund = null;
 
 /** 将后端状态码转换为中文提示，不向用户展示上游内部异常。 */
 async function publicError(response) {
@@ -205,11 +206,12 @@ async function resume(action) {
 
 /** 在工作台页签之间切换，避免多个表单同时展示。 */
 function switchWorkspaceView(view) {
-  if (["approvals", "refund"].includes(view) && !currentRoles.some((role) => ["ADMIN", "APPROVER"].includes(role))) view = "agent";
+  if (["approvals", "refund", "trace"].includes(view) && !currentRoles.some((role) => ["ADMIN", "APPROVER"].includes(role))) view = "agent";
   byId("agent-view").hidden = view !== "agent";
   byId("orders-view").hidden = view !== "orders";
   byId("approvals-view").hidden = view !== "approvals";
   byId("refund-view").hidden = view !== "refund";
+  byId("trace-view").hidden = view !== "trace";
   document.querySelectorAll(".nav-button").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
   });
@@ -408,6 +410,7 @@ function updateRefundRequestId() {
 
 /** 只展示 Java/Harness 真实返回，不把 REVIEW_REQUIRED 或 FAILED 伪装成退款成功。 */
 function renderGuardedRefund(data) {
+  lastGuardedRefund = data;
   byId("guarded-refund-result").hidden = false;
   byId("guarded-refund-status").textContent = data.status;
   byId("guarded-refund-decision").textContent = data.decision;
@@ -450,6 +453,103 @@ async function submitGuardedRefund() {
   }
 }
 
+/** 用统一 DOM 行渲染追踪数据，列值始终通过 textContent 写入。 */
+function fillTraceTable(listId, rows, columns, emptyMessage) {
+  const list = byId(listId);
+  list.replaceChildren();
+  if (!rows || rows.length === 0) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = columns.length;
+    cell.textContent = emptyMessage;
+    row.append(cell);
+    list.append(row);
+    return;
+  }
+  for (const data of rows) {
+    const row = document.createElement("tr");
+    for (const column of columns) {
+      const cell = document.createElement("td");
+      cell.textContent = column(data) ?? "—";
+      row.append(cell);
+    }
+    list.append(row);
+  }
+}
+
+/** 按精确 traceId 查询工具调用，不展示任何 payload。 */
+async function loadToolCalls() {
+  const traceId = byId("trace-id").value.trim();
+  if (!traceId) return;
+  byId("trace-query-button").disabled = true;
+  byId("trace-query-message").textContent = "正在查询…";
+  try {
+    const calls = await requestJson(`/api/traces/tool-calls?traceId=${encodeURIComponent(traceId)}&limit=20`, { method: "GET" });
+    fillTraceTable("tool-call-list", calls, [
+      (call) => call.toolName,
+      (call) => call.status,
+      (call) => call.latencyMs,
+      (call) => call.toolCallId,
+      (call) => call.errorMessage || "—",
+      (call) => formatDateTime(call.createdAt),
+    ], "该 traceId 没有工具审计记录");
+    byId("trace-query-message").textContent = `共 ${calls.length} 条工具调用`;
+  } catch (error) {
+    byId("tool-call-list").replaceChildren();
+    byId("trace-query-message").textContent = error.message || "工具审计查询失败。";
+  } finally {
+    byId("trace-query-button").disabled = false;
+  }
+}
+
+/** 查询 Outbox 及同一批事件的内部通知，按退款单号过滤或读取最近记录。 */
+async function loadOutbox() {
+  const aggregateId = byId("outbox-aggregate-id").value.trim();
+  byId("outbox-query-button").disabled = true;
+  byId("outbox-query-message").textContent = "正在查询…";
+  try {
+    const data = await requestJson(`/api/traces/outbox?aggregateId=${encodeURIComponent(aggregateId)}&limit=20`, { method: "GET" });
+    fillTraceTable("outbox-event-list", data.events, [
+      (event) => event.aggregateId,
+      (event) => event.eventType,
+      (event) => event.status,
+      (event) => event.attempts,
+      (event) => formatDateTime(event.createdAt),
+      (event) => formatDateTime(event.deliveredAt),
+      (event) => event.lastError || "—",
+    ], "没有匹配的 Outbox 事件");
+    fillTraceTable("notification-list", data.deliveries, [
+      (delivery) => delivery.eventId,
+      (delivery) => delivery.channel,
+      (delivery) => delivery.title,
+      (delivery) => formatDateTime(delivery.createdAt),
+    ], "没有内部通知记录（Outbox 处理器可能未启用）");
+    byId("outbox-query-message").textContent = `共 ${data.events.length} 个事件、${data.deliveries.length} 条内部通知`;
+  } catch (error) {
+    byId("outbox-event-list").replaceChildren();
+    byId("notification-list").replaceChildren();
+    byId("outbox-query-message").textContent = error.message || "Outbox 查询失败。";
+  } finally {
+    byId("outbox-query-button").disabled = false;
+  }
+}
+
+byId("trace-query-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await loadToolCalls();
+});
+byId("outbox-query-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await loadOutbox();
+});
+byId("refund-open-trace").addEventListener("click", () => {
+  if (!lastGuardedRefund) return;
+  byId("trace-id").value = lastGuardedRefund.traceId;
+  byId("outbox-aggregate-id").value = lastGuardedRefund.refund?.refundNo || "";
+  switchWorkspaceView("trace");
+  loadToolCalls();
+  loadOutbox();
+});
 byId("guarded-refund-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   await submitGuardedRefund();
@@ -471,6 +571,7 @@ document.querySelectorAll(".nav-button").forEach((button) => {
     switchWorkspaceView(button.dataset.view);
     if (button.dataset.view === "approvals") loadApprovals();
     if (button.dataset.view === "refund") updateRefundRequestId();
+    if (button.dataset.view === "trace") loadOutbox();
   });
 });
 byId("order-query-form").addEventListener("submit", async (event) => {
@@ -495,6 +596,7 @@ byId("login-form").addEventListener("submit", async (event) => {
     switchWorkspaceView("agent");
     byId("approval-nav-button").hidden = !currentRoles.some((role) => ["ADMIN", "APPROVER"].includes(role));
     byId("refund-nav-button").hidden = byId("approval-nav-button").hidden;
+    byId("trace-nav-button").hidden = byId("approval-nav-button").hidden;
     byId("password").value = "";
     byId("query").focus();
   } catch (error) {
@@ -530,10 +632,16 @@ byId("logout-button").addEventListener("click", () => {
   byId("approval-message").textContent = "";
   byId("guarded-refund-result").hidden = true;
   byId("guarded-refund-message").textContent = "";
+  byId("trace-id").value = "";
+  byId("outbox-aggregate-id").value = "";
+  byId("tool-call-list").replaceChildren();
+  byId("outbox-event-list").replaceChildren();
+  byId("notification-list").replaceChildren();
   byId("refund-order-no").value = "";
   byId("refund-request-id").value = "";
   refundDraftKey = "";
   refundRequestId = "";
+  lastGuardedRefund = null;
   byId("login-panel").hidden = false;
   byId("login-message").textContent = "已退出，内存中的令牌和旧会话内容已清除。";
 });
