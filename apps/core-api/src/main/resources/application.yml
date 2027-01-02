@@ -33,6 +33,9 @@ app:
   bootstrap-admin:
     username: ${APP_BOOTSTRAP_ADMIN_USERNAME:}
     password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
+  bootstrap-service:
+    username: ${APP_BOOTSTRAP_SERVICE_USERNAME:}
+    password: ${APP_BOOTSTRAP_SERVICE_PASSWORD:}
 
 refund:
   policy:
