@@ -9,6 +9,13 @@
 - 本机 Docker 只运行 PostgreSQL 和 Redis；Java 与 Python 在宿主机运行。
 - 2C2G 服务器只拉取镜像，禁止在服务器执行 Maven 构建或 Docker 构建。
 
+## 生产部署基线
+
+- core-api 与 agent-engine 使用独立 Dockerfile 构建镜像，应用镜像推送 GHCR；Docker Hub 基础镜像通过腾讯云镜像源拉取。
+- 生产 Compose 管理 PostgreSQL、Redis、core-api、agent-engine、健康检查、日志上限、内存限制和持久化数据卷。服务器只拉取镜像，禁止 Maven/Docker 构建。
+- Python 本地默认监听 `127.0.0.1`，生产容器通过 `AGENT_ENGINE_HOST=0.0.0.0` 允许内部 Java 调用。数据库、Redis 和 Python 不发布公网端口，只发布 core-api，并由云安全组限制来源 IP。
+- 生产账号使用一次性 `bootstrap` Profile 初始化：人类管理员为 ADMIN，Python 服务账号为 APPROVER。已有账号不得被重置密码或角色，初始化完成后删除初始化凭据。
+- 当前部署目标是受限 IP 的私有演示，不等同于公开生产上线。HTTPS、登录限流、令牌撤销/刷新、订单归属和监控告警仍是公开使用前的必要安全能力。
 ## 交易型 Agent 护栏
 
 - 使用双执行通道。订单状态、退款进度等确定性只读请求走 Fast Path，直接调用 Java API；只有政策判断、复合纠纷和高风险流程才进入 LangGraph Agent Path。任何通道都不得绕过 Java 权限校验或业务规则。
@@ -40,4 +47,4 @@ PostgreSQL Outbox 是可选能力，当前具体的内部消费者为 `notificat
 - 处理器默认关闭，只在存在真实消费者时启用，不纳入初始 2C2G 生产基线。
 ## 暂缓项
 
-Nginx、Langfuse Cloud、腾讯云 TCR 和云端部署不纳入初始骨架里程碑；GitHub Actions 已用于 Java/Python 测试，不属于部署。
+Nginx、Langfuse Cloud 和腾讯云 TCR 不纳入当前部署基线；应用镜像使用 GHCR。GitHub Actions 已用于 Java/Python 测试，镜像构建与推送按部署文档执行。

@@ -5,6 +5,16 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _env_file_path() -> Path:
+    """向上查找项目 .env；容器没有该文件时返回 /app/.env 作为可忽略默认值。"""
+    source = Path(__file__).resolve()
+    for parent in source.parents:
+        candidate = parent / ".env"
+        if candidate.is_file():
+            return candidate
+    return source.parents[1] / ".env"
+
+
 class Settings(BaseSettings):
     """FastAPI、Java、PostgreSQL 和 OpenAI 兼容服务配置。"""
 
@@ -30,7 +40,7 @@ class Settings(BaseSettings):
     postgres_password: SecretStr = SecretStr("")
 
     model_config = SettingsConfigDict(
-        env_file=Path(__file__).resolve().parents[3] / ".env",
+        env_file=_env_file_path(),
         extra="ignore",
     )
 

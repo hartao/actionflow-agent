@@ -6,6 +6,9 @@
 
 `core-api` 已具备 Java 21、Spring Boot 3.4、虚拟线程、健康检查、PostgreSQL 订单/退款查询、确定性资格评估、幂等退款申请和人工审批，以及基于 `sys_user`、BCrypt 和短期 JWT 的登录鉴权。Python `agent-engine` 已增加只读 Fast Path、PostgreSQL 政策检索、只读 LangGraph Agent Path、轻量 Harness、受控退款申请、动态工具 Top-K、脱敏评测数据集和离线消融报告；`core-api` 已增加可选退款 Outbox、统一 Agent 查询网关和只读节点级 SSE，并已增加最小中文 Web/HITL 页面。
 
+## Production deployment
+
+生产部署使用 GHCR 和 Docker Compose，2C2G 服务器只拉取镜像，不执行 Maven 或 Docker 构建。完整步骤见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。部署文件为 `apps/*/Dockerfile`、`deploy/docker-compose.prod.yml` 和 `deploy/.env.production.example`。
 ## Local prerequisites
 
 - JDK 21 (`JAVA_HOME=D:\develop\jdk-21`)
